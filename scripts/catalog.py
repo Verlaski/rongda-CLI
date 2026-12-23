@@ -1,4 +1,4 @@
-"""One-shot project list shared by the QR worker and the next Agent turn."""
+"""Project discovery shared by the CLI and MCP."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import time
@@ -102,7 +102,7 @@ def take(state, generation):
     return None
 
 
-def overview():
+def overview(*, refresh=False):
     generation = auth.generation()
     state = accounts.whoami()
     if not state['logged_in']:
@@ -110,7 +110,7 @@ def overview():
     check(generation)
     orgs = state['organizations']
     groups = take(state, generation)
-    if groups is None:
+    if refresh or groups is None:
         groups = collect(orgs, generation)
     check(generation)
     for org, items in zip(orgs, groups):

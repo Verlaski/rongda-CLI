@@ -96,7 +96,8 @@ class API:
                 if result.returncode not in (18,28,35,52,55,56):break
             check(result.returncode==0,'下载失败，curl 错误码 '+str(result.returncode))
             size=temp.stat().st_size
-            check(size and (not (history or r).get('docSize') or size==int((history or r)['docSize'])),'下载大小不符')
+            expected=(history or r).get('docSize')
+            check(size==int(expected) if expected not in (None,'') else size>0,'下载大小不符')
             store.place_download(temp,out)
             return dict(file=str(out),bytes=size,source=summary(history or r))
         except httpx.HTTPError as e:raise RuntimeError('文件下载失败 '+type(e).__name__) from None

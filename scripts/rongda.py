@@ -32,7 +32,7 @@ def number(value):
     return n
 
 
-INTRO = """荣大智慧云 · rongda-cli 1.5.1
+INTRO = """荣大智慧云 · rongda-cli 1.5.3
 让 Agent 直接接入荣大智慧云，自动下载项目文档、为云端已有文件上传新版本。新版本替换当前版，保留历史记录。每次上传都要先核对文件，再由你在对话中二次确认。"""
 
 GUIDE = """登录后可以直接这样说：
@@ -41,6 +41,10 @@ GUIDE = """登录后可以直接这样说：
 | --- | --- |
 | 查看所属组织 | 我有哪些组织？ |
 | 查询项目和目录 | 列出某个组织的项目，打开指定项目的根目录。 |
+| 项目搜索 | 查询整个项目中名称或正文包含关键词的文档。 |
+| 新增资料 | 新建目录并首次上传，先展示预检清单。 |
+| 文档动态 | 查询文件属性、操作日志、备注、提醒和回收站。 |
+| 下载文件夹 | 下载整个文件夹及所有子目录，保留原目录结构。 |
 | 下载文件 | 把这份底稿的最新版和 V2 下载到指定文件夹。 |
 | 阅读与查版本 | 看最近三版是谁改的，读取 V2 的正文。 |
 | 上传新版本 | 用本地修订稿更新这份云端文件，先给我核对。 |
@@ -75,10 +79,16 @@ def welcome():
 def parser():
     root=argparse.ArgumentParser(description=GUIDE,formatter_class=argparse.RawDescriptionHelpFormatter)
     cmds=root.add_subparsers(dest="cmd",required=True)
-    for name in ("doctor","login","orgs","logout","switch_account","help","start"):
+    cmds.add_parser("doctor").add_argument("--online",nargs=2,type=number,metavar=("ORG","PROJECT"),help="只读验证指定项目的查询接口")
+    for name in ("login","orgs","logout","switch_account","help","start"):
         cmds.add_parser(name)
     cmds.add_parser("whoami").add_argument("--projects",action="store_true",help="按组织列出全部可见项目")
     cmds.add_parser("projects").add_argument("org",type=number)
+    tree=cmds.add_parser("download-folder",help="递归下载目录，保留子目录结构")
+    tree.add_argument("org",type=number)
+    tree.add_argument("project",type=number)
+    tree.add_argument("folder",type=number,help="文件夹行 id，0 表示整个项目")
+    tree.add_argument("--dest",default="",help="保存到本机绝对目录，默认系统下载目录下的荣大智慧云")
     ls=cmds.add_parser("list")
     ls.add_argument("org",type=number)
     ls.add_argument("project",type=number)
@@ -105,6 +115,8 @@ def parser():
     choice.add_argument("request_id")
     choice.add_argument("decision",choices=["confirm","cancel"])
     choice.add_argument("reply")
+    import doc_cli
+    doc_cli.register(cmds)
     return root
 
 
@@ -131,12 +143,22 @@ def run(args):
         return service.list_organizations()
     if c=="projects":
         return service.list_projects(args.org)
+    if c=="download-folder":
+        from folder_download import download_folder
+        return download_folder(args.org,args.project,args.folder,args.dest)
     if c=="list":
         return service.list_documents(args.org,args.project,args.parent,args.page,args.size,args.keyword)
     if c=="decide":
         return review.finish(args.request_id,args.reply,args.decision)
+    if not hasattr(args,"address"):
+        import doc_cli
+        return doc_cli.run(args)
     addr=args.address
+    if c=="readonly":
+        return service.readonly_copy(addr,args.version)
     if c=="prepare":
+        import doc_actions
+        doc_actions.invalidate("cli")
         return review.prepare(addr,args.local_file)
     if c=="versions":
         api,row=control.resolve(addr,False)
@@ -166,6 +188,9 @@ def main():
     try:
         if args.cmd=="doctor":
             data=doctor()
+            if args.online and data["ready"]:
+                import documents
+                data["online"]=documents.diagnose(*args.online)
         else:
             data=run(args)
         print(json.dumps(data,ensure_ascii=False,separators=(",",":")))

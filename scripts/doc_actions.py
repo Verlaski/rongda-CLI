@@ -1,0 +1,802 @@
+"""Native mutations use immutable preflight data and a one-use, OS-protected decision."""
+
+import hashlib
+import json
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+from contextlib import closing
+import tempfile
+import time
+
+import accounts
+import control
+import documents as docs
+from documents import BASE, node, project, verify
+import platform_store as store
+from folder_download import component, pages
+from rdapi import check, permission, pick, stage, version
+
+from doc_contract import ACTIONS
+
+CHANNEL = "mcp-" + secrets.token_hex(12)
+_session = {}
+
+
+def pending(channel, value=None, clear=False):
+    """An MCP preflight stays in this process. CLI invocations share one OS slot."""
+    if channel == CHANNEL:
+        if clear:
+            _session.clear()
+        elif value is not None:
+            _session.clear()
+            _session.update(value)
+        else:
+            return dict(_session)
+        return
+    service = store.REVIEW + "/operations/" + channel
+    if clear:
+        store.delete_secret(service)
+    elif value is not None:
+        store.write_secret(value, service)
+    else:
+        return json.loads(store.read_secret(service) or "{}")
+
+
+def invalidate(channel=CHANNEL):
+    with store.session_lock():
+        if pending(channel):
+            pending(channel, clear=True)
+
+
+def receipt(api, fid, mode="check"):
+    home = store.state_dir()
+    home.mkdir(parents=True, exist_ok=True)
+    key = stamp([api.h["crmId"], api.h["orgId"], api.h["projectId"], fid])
+    with closing(
+        sqlite3.connect(home / "reminders.sqlite3", isolation_level=None)
+    ) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS owned (key TEXT PRIMARY KEY)")
+        if mode == "add":
+            db.execute("INSERT OR REPLACE INTO owned VALUES (?)", (key,))
+        elif mode == "remove":
+            db.execute("DELETE FROM owned WHERE key=?", (key,))
+        return bool(db.execute("SELECT 1 FROM owned WHERE key=?", (key,)).fetchone())
+
+
+def header(api):
+    return dict(sourceName="项目文档", projectName=api.project_name)
+
+
+def destination(api, parent):
+    if not parent:
+        return []
+    r = node(api, parent, True)
+    check(not r.get("isLink") and not r.get("isTaskDir"), "不支持写入引用或任务目录")
+    return docs.breadcrumb(api, parent, {})
+
+
+def vacant(api, parent, name, kind):
+    component(name)
+    result = api.post(
+        BASE + "checkSameNameDocInCreate",
+        dict(
+            projectId=int(api.h["projectId"]),
+            parentId=parent,
+            docName=name,
+            docType=kind,
+            docSource=0,
+        ),
+    )
+    check(result and result["docName"] == name, "名称冲突或服务器要求改名，未执行")
+
+
+def create_dir(api, parent, name):
+    vacant(api, parent, name, 1)
+    verify(api)
+    result = api.post(
+        BASE + "insert",
+        dict(
+            projectId=int(api.h["projectId"]),
+            parentId=parent,
+            docType=1,
+            docId="",
+            rfsId="",
+            docName=name,
+        ),
+        **header(api),
+    )
+    r = node(api, int(result["id"]), True)
+    check((r["docName"], r["parentId"]) == (name, parent), "目录未能核实")
+    return r["id"]
+
+
+def manifest(local):
+    p = Path(local)
+    check(
+        p.is_absolute()
+        and p.name
+        and ".." not in p.parts
+        and p.exists()
+        and not p.is_symlink(),
+        "需指定本机绝对路径，不能使用链接或磁盘根目录",
+    )
+    result = []
+    for f in [p] + sorted(p.rglob("*")) if p.is_dir() else [p]:
+        check(
+            not f.is_symlink() and not getattr(f, "is_junction", lambda: False)(),
+            "目录中含链接，停止导入",
+        )
+        component(f.name)
+        check(not f.name.startswith(("~$", ".")), "请先移出临时文件、隐藏项或管理目录")
+        key = str(f.relative_to(p.parent).as_posix())
+        if f.is_dir():
+            result.append(dict(path=key, folder=True))
+        else:
+            check(f.is_file() and f.stat().st_size > 0, "不支持空文件或特殊文件")
+            with f.open("rb") as src:
+                digest = hashlib.file_digest(src, "sha256").hexdigest()
+            result.append(
+                dict(path=key, folder=False, size=f.stat().st_size, digest=digest)
+            )
+    check(len({i["path"].casefold() for i in result}) == len(result), "同名冲突")
+    return result
+
+
+def first_file(api, parent, p, entry):
+    name = p.name
+    vacant(api, parent, name, 0)
+    uid = int(api.h["userId"])
+    pid = int(api.h["projectId"])
+    with tempfile.TemporaryFile() as tmp, p.open("rb") as src:
+        md5 = hashlib.md5(usedforsecurity=False)
+        while chunk := src.read(1024 * 1024):
+            tmp.write(chunk)
+            md5.update(chunk)
+        check(tmp.tell() == entry["size"], "本地大小已变")
+        tmp.seek(0)
+        check(
+            hashlib.file_digest(tmp, "sha256").hexdigest() == entry["digest"],
+            "本地内容已变",
+        )
+        tmp.seek(0)
+        verify(api)
+        key = stage(api, p, tmp)
+    verify(api)
+    common = dict(
+        docName=name,
+        docSize=entry["size"],
+        projId=pid,
+        updateBy=uid,
+        docPath=key,
+        xbType=0,
+    )
+    doc = api.post(
+        "/doc/insert",
+        dict(
+            **common,
+            parentId=parent,
+            docSource=0,
+            createBy=uid,
+            docDescript="",
+            validateName=False,
+            docHashcode=md5.hexdigest(),
+        ),
+    )
+    check(doc.get("rfsId") and doc.get("docId"), "文件登记结果不完整")
+    vacant(api, parent, name, 0)
+    verify(api)
+    result = api.post(
+        BASE + "insert",
+        dict(
+            parentId=parent,
+            projectId=pid,
+            docType=0,
+            docName=name,
+            docId=doc["docId"],
+            docSize=entry["size"],
+            docPath=key,
+            rfsId=doc["rfsId"],
+            xbType=0,
+        ),
+        **header(api),
+    )
+    # get() can omit docSize; the directory row provides the committed size.
+    r = api.file(parent, int(result["id"]))
+    check(
+        r["parentId"] == parent
+        and r["docId"] == doc["docId"]
+        and r["docName"] == name
+        and int(r["docSize"]) == entry["size"]
+        and version(r) == "V1",
+        "新文件未核实",
+    )
+    return r["id"]
+
+
+def import_tree(api, parent, local, entries):
+    directory = Path(local).parent
+    mapping = {"": parent}
+    created = []
+    for e in entries:
+        key = e["path"]
+        p = directory / key
+        where = mapping[key.rpartition("/")[0]]
+        try:
+            verify(api)
+            if e["folder"]:
+                ref = create_dir(api, where, p.name)
+                mapping[key] = ref
+            else:
+                ref = first_file(api, where, p, e)
+            created.append(dict(path=key, id=ref))
+        except Exception as exc:
+            return dict(
+                status="unverified",
+                created=created,
+                uncertain_path=key,
+                message="停止本批次，请查询目录后再处理，禁止重放。" + safe_error(exc),
+            )
+    return dict(status="verified", created=created)
+
+
+def safe_error(exc):
+    return (
+        str(exc)[:180]
+        if isinstance(exc, (RuntimeError, ValueError))
+        else type(exc).__name__
+    )
+
+
+def stamp(plan):
+    return hashlib.sha256(
+        json.dumps(plan, ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()
+
+
+def build(api, args):
+    op = args["action"]
+    fid, parent = args["entry_id"], args["target_folder"]
+    name = args["value"]
+    pid = int(api.h["projectId"])
+    check(op in ACTIONS and fid >= 0 and parent >= 0, "操作或编号不正确")
+    check(
+        op in ("upload", "mkdir", "mkdirs", "copy", "move") or not parent,
+        "此操作不能指定目标目录",
+    )
+    check(
+        op in ("upload", "mkdir", "mkdirs", "rename", "note", "remove-note", "revert")
+        or not name,
+        "此操作不接收额外参数",
+    )
+    org = next(
+        (
+            x["orgName"]
+            for x in api.post(accounts.ORG_PATH)
+            if str(x["id"]) == api.h["orgId"]
+        ),
+        None,
+    )
+    api.project_name = next(
+        (x["name"] for x in api.projects() if str(x["id"]) == str(pid)), None
+    )
+    check(org and api.project_name, "组织或项目不可见")
+    root = [org, api.project_name]
+    plan = dict(
+        action=op,
+        org=org,
+        project=api.project_name,
+        target_folder=parent,
+        **docs.identity(api),
+    )
+    if op in ("upload", "mkdir", "mkdirs"):
+        check(not fid, "新建时仅传目标目录")
+        target = destination(api, parent)
+        if parent:
+            permission(
+                api, dict(id=parent), "file_upload" if op == "upload" else "file_create"
+            )
+        if op == "mkdirs":
+            names = json.loads(name)
+            check(
+                isinstance(names, list)
+                and names
+                and all(isinstance(n, str) for n in names)
+                and len(set(n.casefold() for n in names)) == len(names),
+                "需提供不重复的目录名 JSON 数组",
+            )
+            for n in names:
+                vacant(api, parent, n, 1)
+            return dict(
+                plan,
+                target="/".join(root + target),
+                entries=[dict(path=n, folder=True) for n in names],
+            )
+        if op == "upload":
+            items = manifest(name)
+            plan.update(
+                local_path=name,
+                entries=items,
+                bytes=sum(i.get("size", 0) for i in items),
+                version="新增文件 → V1",
+            )
+            name = Path(name).name
+        vacant(api, parent, name, int(op == "mkdir" or plan["entries"][0]["folder"]))
+        return dict(plan, target="/".join(root + target + [name]))
+    return inspect_change(api, args, plan, root)
+
+
+def prepare(org, pid, action, entry_id=0, target_folder=0, value="", channel=CHANNEL):
+    args = dict(
+        action=action, entry_id=entry_id, target_folder=target_folder, value=value
+    )
+    nonce = secrets.token_hex(16)
+    with store.session_lock():
+        pending(channel, dict(nonce=nonce))
+    with project(org, pid) as api:
+        plan = build(api, args)
+        record = dict(
+            nonce=nonce,
+            org=org,
+            pid=pid,
+            actor=api.h["crmId"],
+            epoch=api.epoch,
+            args=args,
+            digest=stamp(plan),
+            issued=time.time(),
+        )
+        with store.session_lock():
+            verify(api)
+            check(pending(channel).get("nonce") == nonce, "预检已被替换")
+            pending(channel, record)
+    for e in plan.get("entries", []):
+        e.pop("digest", None)
+    if "history" in plan:
+        plan["history"].pop("docRfs", None)
+    return dict(
+        plan,
+        request_id=nonce,
+        status="preview",
+        question="确认执行以上操作吗？请在对话中另行回复。",
+    )
+
+
+def decide(request_id, decision, user_reply, channel=CHANNEL):
+    check(
+        request_id and decision in ("confirm", "cancel") and user_reply.strip(),
+        "需要明确决定和回复原文",
+    )
+    with store.session_lock():
+        record = pending(channel)
+        check(
+            record.get("nonce") == request_id and "digest" in record,
+            "预检已失效或不属于本端",
+        )
+        pending(channel, clear=True)
+    if decision == "cancel":
+        return dict(status="cancelled")
+    check(
+        not re.search(
+            r"[?？]|取消|暂缓|暂停|稍后|先别|不同意|等一下|不要|不传|不行|别动|不用|不确认|不可以|先不|别传|别删|再说|是否|吗|\b(no|wait|cancel|stop)\b",
+            user_reply,
+            re.I,
+        ),
+        "回复有保留，请重新预检",
+    )
+    check(0 <= time.time() - record["issued"] <= 900, "预检已过期，请重新核对")
+    args = record["args"]
+    with project(record["org"], record["pid"]) as api:
+        check(
+            api.epoch == record["epoch"] and api.h["crmId"] == record["actor"],
+            "账号已变化",
+        )
+        plan = build(api, args)
+        check(stamp(plan) == record["digest"], "内容、路径或云端状态已变化，请重新预检")
+        verify(api)
+        try:
+            if args["action"] in ("upload", "mkdirs"):
+                return import_tree(
+                    api, args["target_folder"], args["value"], plan["entries"]
+                )
+            if args["action"] == "mkdir":
+                return dict(
+                    status="verified",
+                    id=create_dir(api, args["target_folder"], args["value"]),
+                )
+            return apply_change(api, args, plan)
+        except Exception as exc:
+            return dict(
+                status="unverified",
+                message="请回读核实，不自动重试。" + safe_error(exc),
+            )
+
+
+def find_record(api, kind, fid, key, value):
+    page = 1
+    seen = set()
+    while page:
+        data = docs.records_with(api, kind, fid, page, 100)
+        for x in data["items"]:
+            check(x.get("id") not in seen, "记录分页重复")
+            seen.add(x["id"])
+            if str(x.get(key)) == str(value):
+                return x
+        page = data["next_page"]
+    return None
+
+
+def history(api, r, label):
+    target = int(label.upper().removeprefix("V"))
+    check(0 < target < int(r["docVersionNumber"]), "只能还原较早版本")
+    page = 1
+    while True:
+        data = api.post(
+            BASE + "v355/getDocVersionList",
+            pick(r, "docId", "docName", "parentId"),
+            sourceName="项目文档",
+            paperFlag=False,
+            pageNo=page,
+            pageSize=100,
+        )
+        for row in data["list"]:
+            if row["docId"] == r["docId"] and int(row["docVersionNumber"]) == target:
+                check(row.get("docRfs"), "历史文件标识缺失")
+                return pick(row, "id", "docSize", "docVersionNumber", "docId", "docRfs")
+        check(page < data["pages"], "没有找到历史版本")
+        page += 1
+
+
+def subtree(api, fid):
+    """Bind directory changes to the visible descendants, including file versions."""
+    queue = [(fid, "")]
+    seen = {fid}
+    result = []
+    for parent, prefix in queue:
+        for batch in pages(api, parent):
+            verify(api)
+            states = control.states(api, [x["id"] for x in batch if x["docType"] == 0])
+            for child in batch:
+                key = child["id"]
+                check(
+                    key not in seen
+                    and child["parentId"] == parent
+                    and str(child["projectId"]) == api.h["projectId"],
+                    "子项重复或不属于本目录",
+                )
+                seen.add(key)
+                check(
+                    not child.get("isLink") and not child.get("isTaskDir"),
+                    "子目录含引用或任务目录",
+                )
+                relative = prefix + child["docName"]
+                if child["docType"] == 1:
+                    queue.append((key, relative + "/"))
+                else:
+                    check(
+                        child["docType"] == 0 and states[key]["state"] == "未锁定",
+                        "子文件被占用或状态未知",
+                    )
+                result.append(
+                    dict(
+                        path=relative,
+                        **pick(child, "id", "docType", "docId", "docVersionNumber"),
+                    )
+                )
+    return sorted(result, key=lambda x: x["id"])
+
+
+def inspect_change(api, args, plan, root):
+    op, fid, parent, name = (
+        args[k] for k in ("action", "entry_id", "target_folder", "value")
+    )
+    if op == "restore":
+        row = find_record(api, "recycle", 0, "id", fid)
+        check(row and row.get("fileId"), "未找到本项目回收记录")
+        return dict(
+            plan,
+            record=row,
+            target="/".join(root + [row["filePath"] or "", row["docName"]]),
+        )
+    r = node(api, fid)
+    check(
+        not r.get("isLink") and not r.get("isTaskDir"), "引用或任务目录请使用官方客户端"
+    )
+    folder = r["docType"] == 1
+    parts = docs.breadcrumb(api, r["parentId"], {})
+    plan.update(
+        source="/".join(root + parts + [r["docName"]]),
+        entry=pick(
+            r,
+            "id",
+            "parentId",
+            "docId",
+            "docType",
+            "docName",
+            "docVersionNumber",
+            "updateTime",
+        ),
+    )
+    if op in ("rename", "copy", "move", "trash"):
+        permission(
+            api,
+            r,
+            {
+                "rename": "file_rename",
+                "copy": "file_copy",
+                "move": "file_cut",
+                "trash": "file_delete",
+            }[op],
+        )
+        if folder:
+            plan["descendants"] = subtree(api, fid)
+            check(
+                not plan["descendants"] or op in ("rename", "move"),
+                "暂不支持复制或回收非空目录",
+            )
+            check(
+                parent not in {x["id"] for x in plan["descendants"]},
+                "不能移动到自身子目录",
+            )
+        elif op != "copy":
+            check(control.live(api, r)["state"] == "未锁定", "文件占用或状态不明确")
+        if op == "rename":
+            check(
+                name != r["docName"]
+                and (
+                    folder
+                    or Path(name).suffix.lower() == Path(r["docName"]).suffix.lower()
+                ),
+                "请使用不同名称并保留扩展名",
+            )
+            vacant(api, r["parentId"], name, int(folder))
+            plan["target"] = "/".join(root + parts + [name])
+        elif op in ("copy", "move"):
+            check(parent != fid and parent != r["parentId"], "请指定不同的目标目录")
+            target = destination(api, parent)
+            if parent:
+                permission(api, dict(id=parent), "file_paste")
+            vacant(api, parent, r["docName"], int(folder))
+            plan.update(target="/".join(root + target + [r["docName"]]))
+        else:
+            plan["target"] = "项目回收站"
+    elif op in ("favorite", "unfavorite"):
+        prior = find_record(api, "favorites", 0, "fileId", fid)
+        check(
+            bool(prior) == (op == "unfavorite"), "收藏状态已变化，或该操作无需重复执行"
+        )
+        plan["record"] = prior
+    else:
+        check(not folder, "此操作仅支持文件")
+        if op in ("watch", "unwatch"):
+            check(
+                docs.flags(api, fid).get("reminder") is (op == "unwatch"),
+                "提醒状态不符",
+            )
+            if op == "unwatch":
+                check(receipt(api, fid), "只允许关闭本机经核验设置过的提醒")
+            plan["target"] = (
+                "提醒本人"
+                if op == "watch"
+                else "关闭此文件的原生提醒（可能影响其他接收人）"
+            )
+        elif op == "revert":
+            permission(api, r, "file_upload")
+            control.writable(api, r)
+            plan.update(
+                history=history(api, r, name),
+                current=version(r),
+                restore_from=name,
+                target="将指定历史版还原为当前内容，版本以回读为准",
+            )
+        elif op == "note":
+            check(
+                0 < len(name.strip()) <= 300 and not re.search("[<>@]", name),
+                "请提交 1–300 字纯文本，不支持提及他人",
+            )
+            plan.update(note=name, previous=docs.flags(api, fid).get("docNoteSum") or 0)
+        elif op == "remove-note":
+            row = find_record(api, "notes", fid, "id", name)
+            check(
+                row and str(row.get("createBy")) == api.h["userId"],
+                "只能删除本人的备注",
+            )
+            plan["record"] = row
+    return plan
+
+
+def apply_change(api, args, plan):
+    op, fid, parent, value = (
+        args[k] for k in ("action", "entry_id", "target_folder", "value")
+    )
+    pid, org, uid = plan["project_id"], plan["org_id"], int(api.h["userId"])
+    hdr = header(api)
+    if op == "restore":
+        row = plan["record"]
+        api.post(
+            BASE + "recycled/restoreProjectFile",
+            dict(restoreIds=[fid], projectId=pid),
+            sourceName="项目文档-回收站",
+            projectName=api.project_name,
+        )
+        item = node(api, row["fileId"])
+        check(
+            item["docName"] == row["docName"]
+            and find_record(api, "recycle", 0, "id", fid) is None,
+            "恢复未核实",
+        )
+        return dict(status="verified", entry=docs.item(api, item, {}))
+    r = plan["entry"]
+    ids = [pick(r, "id", "docId")]
+    if op == "rename":
+        api.post(
+            BASE + "reName",
+            dict(
+                id=fid,
+                docId=r.get("docId"),
+                originaName=r["docName"],
+                docName=value,
+                docSource=0,
+            ),
+            **hdr,
+        )
+        updated = node(api, fid)
+        check(
+            updated["docName"] == value and updated["parentId"] == r["parentId"],
+            "改名未核实",
+        )
+        if r["docType"] == 1:
+            check(subtree(api, fid) == plan["descendants"], "目录子项有变化，请复核")
+    elif op in ("move", "copy"):
+        files, dirs = ([fid], []) if not r["docType"] else ([], [fid])
+        if op == "move":
+            api.post(
+                BASE + "cutPaperDocs",
+                dict(
+                    ids=str(fid),
+                    projId=pid,
+                    sourceProjId=pid,
+                    parentId=parent,
+                    sourceParentId=r["parentId"],
+                    doc=str(fid) if files else "",
+                    dir=str(fid) if dirs else "",
+                    dirIdSet=dirs,
+                    docIdSet=files,
+                    idSet=[fid],
+                ),
+                **hdr,
+            )
+            check(node(api, fid)["parentId"] == parent, "移动未核实")
+            if dirs:
+                check(
+                    subtree(api, fid) == plan["descendants"], "目录子项有变化，请复核"
+                )
+        else:
+            api.post(
+                "/doc/paste/crossOrgPaste",
+                dict(
+                    crmId=int(api.h["crmId"]),
+                    targetOrgId=org,
+                    targetProjectId=pid,
+                    targetDirId=parent,
+                    sourceOrgId=org,
+                    sourceProjectId=pid,
+                    docs=files,
+                    dirs=dirs,
+                    sourceDocSource=0,
+                    targetDocSource=0,
+                    pasteType=0,
+                ),
+            )
+            copies = [
+                x
+                for batch in pages(api, parent)
+                for x in batch
+                if x["docName"] == r["docName"]
+                and x["docType"] == r["docType"]
+                and x["id"] != fid
+            ]
+            check(len(copies) == 1, "复制尚未核实，稍后查看目标目录")
+            return dict(status="verified", id=copies[0]["id"])
+    elif op == "trash":
+        api.post(BASE + "v340/deleteProjectDoc", dict(docIds=str(fid)), **hdr)
+        row = find_record(api, "recycle", 0, "fileId", fid)
+        check(row and row["docName"] == r["docName"], "回收结果未核实")
+        return dict(status="verified", record=row)
+    elif op == "revert":
+        h = plan["history"]
+        api.post(
+            BASE + "v355/reBackDocVersion",
+            dict(
+                docId=h["docId"],
+                id=h["id"],
+                updateBy=uid,
+                docSize=h["docSize"],
+                fileId=fid,
+            ),
+            **hdr,
+        )
+        current = api.file(r["parentId"], fid)
+        check(
+            current["docId"] == r["docId"]
+            and version(current) != plan["current"]
+            and str(current.get("rfsId")) == str(h["docRfs"])
+            and int(current["docSize"]) == int(h["docSize"]),
+            "还原后版本未核实",
+        )
+        return dict(status="verified", current=version(current), restore_from=value)
+    elif op in ("watch", "unwatch"):
+        enable = op == "watch"
+        if enable:
+            api.post(
+                BASE + "reminder",
+                dict(
+                    docSource=0,
+                    acceptIds=[uid],
+                    acceptMemberIds=[],
+                    fileIds=ids,
+                    projectId=pid,
+                ),
+                paperFlag=False,
+                **hdr,
+            )
+        else:
+            api.post(BASE + "closeReminder", dict(docSource=0, fileIds=ids))
+        check(docs.flags(api, fid).get("reminder") is enable, "提醒状态未核实")
+        receipt(api, fid, "add" if enable else "remove")
+    elif op in ("favorite", "unfavorite"):
+        add = op == "favorite"
+        if add:
+            api.post(
+                "/global/favorite/add",
+                dict(
+                    crmId=int(api.h["crmId"]),
+                    docId=r.get("docId"),
+                    docType=r["docType"],
+                    docSource=0,
+                    fileId=fid,
+                    userId=uid,
+                    projectId=pid,
+                    orgId=org,
+                ),
+            )
+        else:
+            api.post(
+                "/global/favorite/batchDel",
+                dict(crmId=int(api.h["crmId"]), favoriteIdList=[plan["record"]["id"]]),
+            )
+        check(
+            bool(find_record(api, "favorites", 0, "fileId", fid)) == add,
+            "收藏状态未核实",
+        )
+    elif op == "note":
+        api.post(
+            BASE + "addFileNoteInfo",
+            dict(
+                sourceFlag=0,
+                content=value,
+                extContent=value,
+                docId=r["docId"],
+                fileId=fid,
+                flag=False,
+                crmIds=[],
+                msg=value,
+                source=0,
+            ),
+            **hdr,
+        )
+        check(
+            docs.flags(api, fid)["docNoteSum"] == plan["previous"] + 1
+            and find_record(api, "notes", fid, "content", value),
+            "新增备注未核实",
+        )
+    elif op == "remove-note":
+        api.post(
+            BASE + "delFileRemark",
+            dict(id=plan["record"]["id"], docId=r["docId"]),
+            **hdr,
+        )
+        check(find_record(api, "notes", fid, "id", value) is None, "备注删除未核实")
+    else:
+        raise ValueError("不支持的操作")
+    return dict(status="verified", action=op, id=fid)

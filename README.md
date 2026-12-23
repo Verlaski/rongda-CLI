@@ -6,7 +6,7 @@
 
 **在 Agent 对话里查项目、读底稿、下载历史版本，确认后再上传修订稿。**
 
-[![下载荣大 CLI v1.5.1](https://img.shields.io/badge/下载CLI-v1.5.1-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/raw/v1.5.1/rongda-cli-1.5.1.zip)
+[![下载荣大 CLI v1.5.3](https://img.shields.io/badge/下载CLI-v1.5.3-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.3/rongda-cli-1.5.3.zip)
 ![Python 3.11 / 3.12](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Windows 和 macOS](https://img.shields.io/badge/Windows-macOS-087F79?style=for-the-badge)
 
@@ -18,7 +18,7 @@
 
 ## 快速上手
 
-**1. 安装**　[下载荣大 CLI（ZIP）](https://github.com/Verlaski/rongda-CLI/raw/v1.5.1/rongda-cli-1.5.1.zip)，解压到本机。按[终端安装](#终端安装)配置依赖，或将解压后的目录添加到支持本地脚本的 Agent 技能目录。
+**1. 安装**　[下载荣大 CLI（ZIP）](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.3/rongda-cli-1.5.3.zip)，解压到本机。按[终端安装](#终端安装)配置依赖，或将解压后的目录添加到支持本地脚本的 Agent 技能目录。
 
 **2. 登录**　在 Agent 对话里发送 **「登录荣大」**。默认浏览器会打开本机登录页，用荣大智慧云 App 扫码并在手机上确认。
 
@@ -40,6 +40,9 @@
 | **查目录** | 打开星河项目的根目录，列出所有文件夹。 |
 | **读底稿** | 读一下《采购说明.docx》，摘出关于供应商变动的段落。 |
 | **查版本** | 列出这份文件最近三版的提交人、时间和大小。 |
+| **全文检索** | 在整个项目的正文里搜索“重大重组”，列出命中文件的完整路径。 |
+| **下载目录** | 把研发费用核查文件夹下载到本机，保留子目录。 |
+| **首次上传** | 把本地资料目录上传到指定项目，先展示新增清单。 |
 | **下载旧稿** | 把 V2 和最新版都下载到本机，保留两份。 |
 | **查占用** | 这份文件现在是谁在编辑？ |
 | **手动锁定** | 帮我锁定这份文件，先不要改动它。 |
@@ -65,7 +68,8 @@
 
 - **提交前**再次检查账号、路径、本地内容、云端版本和锁状态。确认语义由 Agent 判断，回复“取消”即可作废本次预检。
 - **锁定时**停止上传。手动锁不会打开 Office，只能解除本人设置的手动锁。编辑占用不能通过手动解锁解除。
-- **适用范围**为已有文件追加版本。暂不支持首次上传、建目录、删除、版本回滚或自动比较正文差异。
+- **首次上传**支持文件和目录。同名时停止。已存在的文件仍通过追加版本更新。历史还原会保留版本记录。
+- **操作边界** 支持改名、同项目移动、收藏、备注、提醒和回收站恢复。复制受服务端限制，尚未完整验证。仅允许普通文件或空目录移入回收站。暂不开放永久清空、创建外发链接和原生 Office 编辑。
 
 ## 终端安装
 
@@ -104,6 +108,9 @@ python3.12 -m venv .venv
 | `whoami` · `whoami --projects` | 核验身份和组织，加参数后同时列出项目 |
 | `projects <组织ID>` · `list <组织ID> <项目ID>` | 逐级查看项目和目录 |
 | `versions <地址>` · `download <地址> --version V2` | 查看版本记录、下载指定版本 |
+| `search <组织ID> <项目ID> --content 关键词` | 跨目录搜索正文 |
+| `download-folder <组织ID> <项目ID> <目录ID>` | 下载当前文件夹及子目录 |
+| `doctor --online <组织ID> <项目ID>` | 只读检查在线查询能力 |
 | `logout` · `switch_account` | 退出登录、切换账号 |
 
 完整参数、分页方式和上传确认规则见 [SKILL.md](./SKILL.md)。

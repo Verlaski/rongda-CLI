@@ -3,6 +3,7 @@ from pathlib import Path
 import platform_store as store
 import secrets
 import tempfile
+import auth, catalog
 from rdapi import API, pick, summary, check
 from control import address, context, states, resolve, live, lock
 
@@ -15,8 +16,12 @@ def list_organizations():
     return panel('orgs', items=[pick(o, 'id', 'orgName', 'orgNameNote') for o in API().post('/global/org/v420/getOrgInfosByCrmId')])
 
 def list_projects(org_id):
-    """列出组织内项目。"""
-    return panel('projects', org_id=org_id, items=[pick(p, 'id', 'name') for p in API(org_id).projects()])
+    """列出指定组织的全部项目。跨组织查询请用 list_all_projects。"""
+    epoch = auth.generation()
+    items = catalog.projects(org_id, epoch)
+    result = panel('projects', org_id=org_id, items=items)
+    catalog.check(epoch)
+    return result
 
 def list_documents(org_id, project_id, parent_id=0, page=0, page_size=100, keyword=''):
     """交互目录。根目录为 0，第一页为 0。docType 1 文件夹，0 文件。关键词只筛本页。"""
@@ -49,7 +54,7 @@ def save_current(a, r, destination):
         if (root / r['docName']).exists():
             root = root / (f"{org_id}-{project_id}-{file_id}-V{r['docVersionNumber']}-" + secrets.token_hex(3))
         destination = str(root)
-    return panel('download', org_id=org_id, project_id=project_id, parent_id=parent_id, file_id=file_id, address=address(a, r), **a.download(r, destination))
+    return panel('download', org_id=org_id, project_id=project_id, parent_id=parent_id, file_id=file_id, address=address(a, r), downloaded_version='V' + str(r['docVersionNumber']), observed_head='V' + str(r['docVersionNumber']), **a.download(r, destination))
 
 def download_address(file_address, destination=''):
     """下载复制地址指定的文件，版本变化时需刷新。"""
@@ -85,7 +90,14 @@ def download_version(file_address, version, destination=''):
     if not destination:
         destination = str(store.downloads() / '历史版本' / secrets.token_hex(4))
     out = a.download(r, destination, h)
-    return panel('download', org_id=int(a.h['orgId']), project_id=int(a.h['projectId']), file_id=r['id'], parent_id=r['parentId'], address=address(a, r), downloaded_version=v, **out)
+    return panel('download', org_id=int(a.h['orgId']), project_id=int(a.h['projectId']), file_id=r['id'], parent_id=r['parentId'], address=address(a, r), downloaded_version=v, observed_head='V' + str(r['docVersionNumber']), **out)
+
+def readonly_copy(file_address, historical_version=''):
+    """有下载权限时生成本地原格式只读副本，不启动 Office，不占用编辑锁。"""
+    dest = store.downloads() / '只读副本' / secrets.token_hex(8)
+    result = download_version(file_address, historical_version, str(dest)) if historical_version else download_address(file_address, str(dest))
+    Path(result['file']).chmod(256)
+    return dict(result, read_only=True)
 
 def extract(p):
     ext = p.suffix.lower()
@@ -143,4 +155,4 @@ def read_text(meta, offset, limit):
                 break
     finally:
         lines.close()
-    return panel('read', org_id=org_id, project_id=project_id, parent_id=parent_id, file_id=file_id, address=meta['address'], downloaded_version=meta.get('downloaded_version'), source=meta['source'], text=result[:limit], next_offset=offset + limit if len(result) > limit else None)
+    return panel('read', org_id=org_id, project_id=project_id, parent_id=parent_id, file_id=file_id, address=meta['address'], downloaded_version=meta.get('downloaded_version'), observed_head=meta.get('observed_head'), source=meta['source'], text=result[:limit], next_offset=offset + limit if len(result) > limit else None)

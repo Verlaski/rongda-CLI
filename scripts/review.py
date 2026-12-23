@@ -18,6 +18,15 @@ def _database():
     return db
 
 
+def invalidate():
+    with store.session_lock():
+        if store.MAC:
+            store.delete_secret(store.REVIEW)
+        else:
+            with closing(_database()) as db:
+                db.execute("DELETE FROM review")
+
+
 def prepare(address, local_file):
     if store.MAC:
         with store.session_lock():
