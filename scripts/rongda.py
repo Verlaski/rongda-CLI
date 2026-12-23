@@ -1,0 +1,190 @@
+"""Windows and macOS CLI for Rongda CLI. All business calls return one UTF-8 JSON object."""
+import argparse
+import importlib.util
+import json
+import platform_store as store
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
+
+
+def doctor():
+    packages = ["httpx","qrcode","PIL","docx","openpyxl","pypdf","qcloud_cos"]
+    if sys.platform=="win32":
+        packages.extend(["win32cred","win32crypt","win32com","win32event"])
+    elif sys.platform=="darwin":
+        packages.append("keyring")
+    missing = [m for m in packages if not importlib.util.find_spec(m)]
+    supported=sys.platform in ("darwin","win32")
+    curl = store.curl().is_file() if supported else False
+    ok = supported and sys.version_info >= (3,11) and not missing and curl
+    return dict(ready=ok,python=sys.version.split()[0],platform=sys.platform,
+                missing=missing,system_curl=curl)
+
+
+def number(value):
+    n=int(value)
+    if n<0:
+        raise argparse.ArgumentTypeError("编号或页码不能为负数")
+    return n
+
+
+INTRO = """荣大智慧云 · rongda-cli 1.5.0
+让 Agent 直接接入荣大智慧云，自动下载项目文档、为云端已有文件上传新版本。新版本替换当前版，保留历史记录。每次上传都要先核对文件，再由你在对话中二次确认。"""
+
+GUIDE = """登录后可以直接这样说：
+
+| 功能 | 示例 |
+| --- | --- |
+| 查看所属组织 | 我有哪些组织？ |
+| 查询项目和目录 | 列出某个组织的项目，打开指定项目的根目录。 |
+| 下载文件 | 把这份底稿的最新版和 V2 下载到指定文件夹。 |
+| 阅读与查版本 | 看最近三版是谁改的，读取 V2 的正文。 |
+| 上传新版本 | 用本地修订稿更新这份云端文件，先给我核对。 |
+| 文件锁 | 查谁在编辑，或帮我锁定文件、解除本人的手动锁。 |
+| 账号管理 | 查看当前身份、切换账号或退出登录。 |"""
+
+
+def welcome():
+    print(INTRO, flush=True)
+    try:
+        import accounts
+        api=accounts.current()
+        if api is None:
+            status="未登录。现在可以直接回复“登录荣大”，我会用默认浏览器打开本机扫码登录页。"
+        else:
+            try:
+                user=accounts.profile(api)
+                status="已登录 · "+user['name']+"（"+(user['account'] or user['crm_id'])+"）"
+            finally:
+                api.client.close()
+    except ModuleNotFoundError:
+        status="尚未检测到完整依赖，请先运行 doctor 检查。"
+    except Exception as exc:
+        if str(exc).startswith('/sys/v350/userInfo 返回 -462 '):
+            status="登录已失效。请回复“登录荣大”重新扫码。"
+        else:
+            status="暂时无法核验，请检查网络或系统凭据后再查当前身份。"
+    print("\n**登录状态**　"+status+"\n\n"+GUIDE)
+
+
+
+def parser():
+    root=argparse.ArgumentParser(description=GUIDE,formatter_class=argparse.RawDescriptionHelpFormatter)
+    cmds=root.add_subparsers(dest="cmd",required=True)
+    for name in ("doctor","login","orgs","logout","switch_account","help","start"):
+        cmds.add_parser(name)
+    cmds.add_parser("whoami").add_argument("--projects",action="store_true",help="按组织列出全部可见项目")
+    cmds.add_parser("projects").add_argument("org",type=number)
+    ls=cmds.add_parser("list")
+    ls.add_argument("org",type=number)
+    ls.add_argument("project",type=number)
+    ls.add_argument("--parent",type=number,default=0)
+    ls.add_argument("--keyword",default="")
+    for name in ("status","versions","download","read","lock","unlock","prepare"):
+        t=cmds.add_parser(name)
+        t.add_argument("address")
+        if name=="versions":
+            t.add_argument("--page",type=number,default=1)
+            t.add_argument("--size",type=number,default=20)
+        if name in ("read","download"):
+            t.add_argument("--version")
+        if name=="download":
+            t.add_argument("--dest",default="")
+        if name=="read":
+            t.add_argument("--offset",type=number,default=0)
+            t.add_argument("--limit",type=number,default=4000)
+        if name=="prepare":
+            t.add_argument("local_file")
+    ls.add_argument("--page",type=number,default=0)
+    ls.add_argument("--size",type=number,default=15)
+    choice=cmds.add_parser("decide")
+    choice.add_argument("request_id")
+    choice.add_argument("decision",choices=["confirm","cancel"])
+    choice.add_argument("reply")
+    return root
+
+
+def run(args):
+    import auth, control, service, review, accounts
+    c=args.cmd
+    if c=="whoami":
+        if args.projects:
+            import catalog
+            return catalog.overview()
+        return accounts.whoami()
+    if c=="logout":
+        return accounts.logout()
+    if c in ("login","switch_account"):
+        if c=="switch_account":
+            accounts.switch_account()
+        else:
+            import catalog
+            state=catalog.overview()
+            if state["logged_in"]:return state
+        import scan
+        return scan.launch()
+    if c=="orgs":
+        return service.list_organizations()
+    if c=="projects":
+        return service.list_projects(args.org)
+    if c=="list":
+        return service.list_documents(args.org,args.project,args.parent,args.page,args.size,args.keyword)
+    if c=="decide":
+        return review.finish(args.request_id,args.reply,args.decision)
+    addr=args.address
+    if c=="prepare":
+        return review.prepare(addr,args.local_file)
+    if c=="versions":
+        api,row=control.resolve(addr,False)
+        return service.list_versions(int(api.h["orgId"]),int(api.h["projectId"]),row["parentId"],row["id"],args.page,args.size)
+    if c=="download":
+        if args.version:
+            return service.download_version(addr,args.version,args.dest)
+        return service.download_address(addr,args.dest)
+    if c=="read":
+        if not 1<=args.limit<=50000:
+            raise ValueError("limit 应在 1 到 50000 之间")
+        if args.version:
+            return service.read_version(addr,args.version,args.offset,args.limit)
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="rongda_cli_") as dest:
+            meta=service.download_address(addr,dest)
+            return service.read_text(meta,args.offset,args.limit)
+    return {"status":service.file_status,"lock":service.lock_file,"unlock":service.unlock_file}[c](addr)
+
+
+def main():
+    if len(sys.argv)==1 or sys.argv[1] in ("help","start","guide","如何使用","怎么用","怎么使用","有哪些功能","帮助","--help","-h"):
+        welcome()
+        return 0
+    if sys.argv[1]=="switch-account":sys.argv[1]="switch_account"
+    args=parser().parse_args()
+    try:
+        if args.cmd=="doctor":
+            data=doctor()
+        else:
+            data=run(args)
+        print(json.dumps(data,ensure_ascii=False,separators=(",",":")))
+        return 0
+    except Exception as exc:
+        if isinstance(exc,ModuleNotFoundError):
+            message="缺少模块 "+str(exc.name)+"，请运行 doctor 并按 SKILL.md 检查依赖"
+        elif isinstance(exc,(ValueError,RuntimeError)):
+            message=str(exc)[:300]
+        else:
+            message="本机执行或网络连接失败，请检查环境和登录状态"
+        err={"error":type(exc).__name__,"message":message}
+        if args.cmd in ("logout","switch_account"):
+            err["notice"]="请用 whoami 核实登录状态，不要假定原会话已退出。"
+        if args.cmd in ("lock","unlock","decide"):
+            err["notice"]="不得自动重试。先核对线上状态和历史版本。"
+        print(json.dumps(err,ensure_ascii=False))
+        return 1
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

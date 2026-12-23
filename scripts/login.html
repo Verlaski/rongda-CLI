@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>扫码登录荣大 CLI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:56px 18px 68px;color:#152f54;background:#eef7ff;font:15px/1.6 system-ui,"PingFang SC","Microsoft YaHei UI",sans-serif}
+.sky{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:-1;background:radial-gradient(ellipse at 55% 47%,#fbfdff 2%,transparent 63%),radial-gradient(ellipse at 2% 96%,#b2f7ef 0%,transparent 47%),radial-gradient(ellipse at 95% 3%,#e0dcff,transparent 48%),linear-gradient(135deg,#c5e2ff,#f0f8ff 51%,#c1e4ff)}
+.orb{position:absolute;width:var(--s);aspect-ratio:1;left:var(--x);top:var(--y);transition:transform .48s cubic-bezier(.22,.7,.28,1)}
+.orb:before{content:"";display:block;height:100%;border-radius:50%;background:var(--t,#91bcff80);opacity:.56;
+animation:drift var(--d,18s) ease-in-out var(--lag,-4s) infinite alternate}
+@keyframes drift{from{transform:translate(-5%,-5%)}to{transform:translate(8%,10%)}}
+.hidden .orb:before,.done .orb:before{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){.orb{transition:none;transform:none!important}.orb:before{animation:none}}
+main{width:min(414px,100%);background:#fff;border:1px solid #fff;border-radius:28px;text-align:center;padding:34px 30px 24px;box-shadow:0 24px 80px #2860921c,0 4px 15px #22498608}
+.logo{display:block;width:54px;margin:auto;filter:drop-shadow(0 6px 9px #1b71dd2b)}
+h1{margin:16px 0 4px;font-size:clamp(21px,5.9vw,26px);line-height:1.45;letter-spacing:.02em}
+p{margin:0;color:#60748f;font-size:14px}
+.area{margin:24px auto 17px;width:min(242px,100%);aspect-ratio:1;position:relative;display:grid;place-items:center;border-radius:19px;background:#fff;box-shadow:0 0 0 1px #deebfa}
+.area:before,.area:after{position:absolute;content:"";inset:-1px;border-radius:19px;background:linear-gradient(120deg,#2185ff,#53cadb);pointer-events:none;clip-path:polygon(0 0,13% 0,13% 3px,3px 3px,3px 13%,0 13%,0 87%,3px 87%,3px calc(100% - 3px),13% calc(100% - 3px),13% 100%,0 100%)}
+.area:after{transform:rotate(180deg)}
+img{width:97%;display:block;image-rendering:pixelated}
+[hidden]{display:none!important}
+#icon{color:#297cf0;width:72px;height:72px;border-radius:50%;background:#eaf3ff;display:grid;place-items:center;font-size:36px}
+#status{font-size:15px;font-weight:600;min-height:24px;overflow-wrap:anywhere}
+#tip{margin:4px 0 0;font-size:13px}
+button{font:inherit;cursor:pointer;border:0;color:#2365cc;background:#edf5ff;border-radius:10px;padding:7px 16px}
+button:hover{background:#deedff}button:focus-visible{outline:2px solid #216ee2;outline-offset:3px}
+#refresh{margin-top:12px}
+.note{font-size:12px;margin-top:5px;color:#697d97}
+footer{margin-top:23px;padding-top:17px;border-top:1px solid #edf1f7;color:#617791;display:flex;align-items:center;justify-content:center;gap:7px;font-size:13px}
+footer svg{color:#4081c7;flex:none}
+.done #icon{color:#008867;background:#e4f9f0}.done #status{color:#097454}
+.done .area{box-shadow:none}.done .area:before,.done .area:after{display:none}
+@media(max-height:710px){body{padding:24px 16px 54px}main{padding:22px 18px 16px}.logo{width:42px}.area{width:min(218px,100%);margin:16px auto}h1{margin-top:10px}footer{margin-top:15px;padding-top:12px}}
+@media(max-width:520px){main{padding-inline:16px}.orb:nth-child(n+7){display:none}}
+</style>
+</head>
+<body>
+<div class="sky" aria-hidden="true">
+ <i class="orb" style="--s:min(26vw,330px);--x:-7%;--y:4%;--d:24s"></i>
+ <i class="orb" style="--s:min(10vw,120px);--x:21%;--y:17%;--lag:-15s;--t:#65dce967"></i>
+ <i class="orb" style="--s:min(15vw,176px);--x:9%;--y:65%;--d:21s;--t:#84aeff94"></i>
+ <i class="orb" style="--s:min(18vw,218px);--x:78%;--y:6%;--d:23s;--lag:-17s;--t:#aab0ff9c"></i>
+ <i class="orb" style="--s:min(8vw,95px);--x:73%;--y:54%;--d:15s;--t:#94d5fa91"></i>
+ <i class="orb" style="--s:min(30vw,380px);--x:84%;--y:64%;--d:28s;--t:#64e0db78"></i>
+ <i class="orb" style="--s:46px;--x:26%;--y:61%;--d:11s;--lag:-10s"></i>
+ <i class="orb" style="--s:36px;--x:71%;--y:20%;--d:14s"></i>
+ <i class="orb" style="--s:54px;--x:6%;--y:48%;--d:16s;--lag:-12s"></i>
+ <i class="orb" style="--s:66px;--x:68%;--y:84%;--d:13s;--t:#92b5ff96"></i>
+ <i class="orb" style="--s:32px;--x:91%;--y:47%;--d:16s"></i>
+</div>
+<main>
+<svg class="logo" viewBox="0 0 56 56" fill="none" aria-hidden="true"><defs><linearGradient id="blue" x2=".7" y2="1"><stop stop-color="#42abff"/><stop offset="1" stop-color="#175ee2"/></linearGradient></defs><rect width="56" height="56" rx="16" fill="url(#blue)"/><path d="M21 37h-2a8 8 0 0 1-1-15.9 11 11 0 0 1 21.2 2.2A7 7 0 0 1 38 37h-3M22 29l6-6 6 6m-6-5v18" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<h1>扫码登录荣大 CLI</h1>
+<p id="intro">打开荣大智慧云 App，扫描下方二维码</p>
+<div class="area"><img hidden id="code" alt="荣大智慧云登录二维码" draggable="false"><span id="icon" aria-hidden="true">···</span></div>
+<div role="status" aria-live="polite"><div id="status">正在准备二维码</div><p id="tip">请稍候</p></div>
+<button id="refresh" hidden>刷新二维码</button>
+<footer><svg width="17" height="18" viewBox="0 0 20 22" fill="none" aria-hidden="true"><path d="M10 2 18 5v6c0 4-4 7-8 9-4-2-8-5-8-9V5Z" stroke="currentColor" stroke-width="1.7"/><path d="m6.5 10.5 2.5 2.6 4.7-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>登录凭据仅保存在本机系统凭据库</footer>
+<p class="note">第三方工具，非荣大官方出品</p>
+</main>
+<script>
+const $=id=>document.getElementById(id), body=document.body
+const orbs=[...document.querySelectorAll('.orb')]
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+let frame=0, pointer=null
+function scatter(event){
+ pointer=event
+ if(frame)return
+ frame=requestAnimationFrame(()=>{
+  frame=0
+  const offsets=orbs.map(orb=>{
+   if(!pointer||reduced.matches||body.classList.contains('done'))return ''
+   const r=orb.offsetWidth/2
+   const dx=orb.offsetLeft+r-pointer.clientX,dy=orb.offsetTop+r-pointer.clientY
+   const distance=Math.hypot(dx,dy)
+   const force=64*Math.max(0,1-distance/(r+150))**1.5
+   if(!force)return ''
+   const angle=Math.atan2(dy,dx)
+   return 'translate('+Math.round(force*Math.cos(angle))+'px,'+Math.round(force*Math.sin(angle))+'px)'
+  })
+  orbs.forEach((orb,i)=>orb.style.transform=offsets[i])
+ })
+}
+window.addEventListener('pointermove',e=>{
+ if(e.pointerType==='mouse'&&!reduced.matches&&!body.classList.contains('done'))scatter(e)
+},{passive:true})
+document.documentElement.addEventListener('pointerleave',()=>scatter(null))
+window.addEventListener('blur',()=>scatter(null))
+reduced.addEventListener('change',()=>scatter(null))
+document.addEventListener('visibilitychange',()=>body.classList.toggle('hidden',document.hidden))
+function show(s){
+ const [title,tip,icon]={
+ waiting:['等待扫码','扫码后请在手机上确认登录'],
+ scanned:['已扫码','请在手机上确认登录','✓'],
+ expired:['二维码已失效','刷新后重新扫码','↻'],
+ offline:['网络暂时不可用','正在重连，请稍候'],
+ done:['登录成功','请回到 Agent 对话界面，回复“已登录”','✓'],
+ changed:['登录状态已变化','请回到 Agent 对话界面查询当前账号','!'],
+ failed:['未能保存登录信息','请检查系统凭据库，再回到 Agent 对话界面重新登录','!'],
+ closed:['登录页面已关闭','请回到 Agent 对话界面再次发起登录','!']
+ }[s.state]
+ if(s.image)$('code').src=s.image
+ $('code').hidden=!!icon||!$('code').hasAttribute('src')
+ $('icon').hidden=!$('code').hidden
+ $('icon').textContent=icon||'···'
+ $('status').textContent=title;$('tip').textContent=tip
+ $('refresh').hidden=s.state!=='expired'
+ if(['done','changed','closed','failed'].includes(s.state)){
+  $('code').removeAttribute('src');$('intro').textContent=s.state==='done'?'身份已确认，可以关闭此页面':'本次扫码已结束'
+  body.classList.toggle('done',s.state==='done')
+ }else $('intro').textContent=s.state==='scanned'?'在手机上完成最后一步':'打开荣大智慧云 App，扫描下方二维码'
+}
+const token=location.hash.slice(1)
+let timer,attempts=0
+async function step(action){
+ clearTimeout(timer);$('refresh').disabled=true
+ try{
+  const response=await fetch('/'+action,{method:'POST',headers:{'X-Login':token},cache:'no-store',credentials:'omit'})
+  if(!response.ok)throw Error()
+  const s=await response.json()
+  attempts=0;show(s)
+  if(['waiting','scanned','offline'].includes(s.state))timer=setTimeout(()=>step('poll'),s.state==='offline'||document.hidden?4000:1800)
+ }catch{
+  if(++attempts<3){timer=setTimeout(()=>step(action),1800);return}
+  show({state:'closed'})
+ }finally{$('refresh').disabled=false}
+}
+$('refresh').onclick=()=>step('refresh')
+step('start')
+</script>
+</body></html>

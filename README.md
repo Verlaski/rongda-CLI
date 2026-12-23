@@ -1,0 +1,132 @@
+<div align="center">
+
+<img src="./banner.svg" width="100%" alt="Rongda CLI · 荣大智慧云项目文档助手">
+
+# 荣大 CLI
+
+**在 Agent 对话里查项目、读底稿、下载历史版本，确认后再上传修订稿。**
+
+[![下载荣大 CLI v1.5.0](https://img.shields.io/badge/下载CLI-v1.5.0-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/raw/v1.5.0/rongda-cli-1.5.0.zip)
+![Python 3.11 / 3.12](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Windows 和 macOS](https://img.shields.io/badge/Windows-macOS-087F79?style=for-the-badge)
+
+[快速上手](#快速上手) · [使用示例](#使用示例) · [版本管理](#版本管理) · [终端安装](#终端安装) · [Agent 指南](./SKILL.md)
+
+<sub>独立开发的第三方工具，非荣大官方出品。可在本机独立运行，无需安装 MCP。</sub>
+
+</div>
+
+## 快速上手
+
+**1. 安装**　[下载荣大 CLI（ZIP）](https://github.com/Verlaski/rongda-CLI/raw/v1.5.0/rongda-cli-1.5.0.zip)，解压到本机。按[终端安装](#终端安装)配置依赖，或将解压后的目录添加到支持本地脚本的 Agent 技能目录。
+
+**2. 登录**　在 Agent 对话里发送 **「登录荣大」**。默认浏览器会打开本机登录页，用荣大智慧云 App 扫码并在手机上确认。
+
+**3. 选项目**　回到原对话，回复 **「已登录」**。Agent 会核验身份，按组织列出项目。直接说想打开哪个项目即可。
+
+<details>
+<summary><b>查看扫码登录页面</b> · 示例二维码无法登录</summary>
+
+<img src="./preview.png" width="100%" alt="本机扫码登录页，中央为示例二维码，底部标明凭据保存位置和第三方身份">
+
+</details>
+
+## 使用示例
+
+以下示例使用虚构的项目和文件名。把它们换成自己的项目和文件即可。
+
+| 想做什么 | 直接对 Agent 说 |
+| :--- | :--- |
+| **查目录** | 打开星河项目的根目录，列出所有文件夹。 |
+| **读底稿** | 读一下《采购说明.docx》，摘出关于供应商变动的段落。 |
+| **查版本** | 列出这份文件最近三版的提交人、时间和大小。 |
+| **下载旧稿** | 把 V2 和最新版都下载到本机，保留两份。 |
+| **查占用** | 这份文件现在是谁在编辑？ |
+| **手动锁定** | 帮我锁定这份文件，先不要改动它。 |
+| **更新版本** | 用本地的《采购说明修订稿.docx》更新云端的《采购说明.docx》。 |
+
+也可以从文件列表复制 `rongda://` 地址直接指定文件。同名组织或项目可用编号区分。
+
+## 版本管理
+
+**下载无需二次确认。上传分两轮完成。** 即使 Agent 开启自动执行模式，也应先展示预检结果，等待你在下一条消息中明确同意。
+
+> **你**　用修订稿更新《采购说明.docx》。
+>
+> **Agent**　预检通过，尚未上传。<br>
+> 云端　`示例组织 / 星河项目 / 业务底稿 / 采购说明.docx`<br>
+> 本地　`D:\工作稿\采购说明修订稿.docx` · 28 KB<br>
+> 版本　**V3 → V4** · 未锁定<br>
+> 确认上传这个版本吗？
+>
+> **你**　可以，传吧。
+>
+> **Agent**　已核验云端版本为 **V4**，原文件名保留，V3 仍可下载。
+
+- **提交前**再次检查账号、路径、本地内容、云端版本和锁状态。确认语义由 Agent 判断，回复“取消”即可作废本次预检。
+- **锁定时**停止上传。手动锁不会打开 Office，只能解除本人设置的手动锁。编辑占用不能通过手动解锁解除。
+- **适用范围**为已有文件追加版本。暂不支持首次上传、建目录、删除、版本回滚或自动比较正文差异。
+
+## 终端安装
+
+准备 Python 3.11 或 3.12（推荐 3.12）和系统 `curl`。在仓库根目录执行对应命令。
+
+<details>
+<summary><b>Windows</b> · PowerShell</summary>
+
+```powershell
+[Console]::OutputEncoding=$OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -X utf8 scripts/rongda.py doctor
+.venv\Scripts\python.exe -X utf8 scripts/rongda.py start
+```
+
+</details>
+
+<details>
+<summary><b>macOS</b> · Terminal</summary>
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python scripts/rongda.py doctor
+.venv/bin/python scripts/rongda.py start
+```
+
+</details>
+
+把最后一行的 `start` 换成 `login` 发起扫码。扫码后用 `whoami --projects` 查看全部组织和项目。
+
+| 常用命令 | 用途 |
+| --- | --- |
+| `doctor` · `start` | 检查依赖、查看登录状态和使用引导 |
+| `whoami` · `whoami --projects` | 核验身份和组织，加参数后同时列出项目 |
+| `projects <组织ID>` · `list <组织ID> <项目ID>` | 逐级查看项目和目录 |
+| `versions <地址>` · `download <地址> --version V2` | 查看版本记录、下载指定版本 |
+| `logout` · `switch_account` | 退出登录、切换账号 |
+
+完整参数、分页方式和上传确认规则见 [SKILL.md](./SKILL.md)。
+
+## 常见问题
+
+<details>
+<summary><b>登录后会读取我的项目文件吗？</b></summary>
+
+登录后只预取组织和项目清单，最多同时查询 5 个组织。清单在本机暂存，5 分钟内可复用一次，读取、退出或换号时清理。查询失败的组织会单独标明。查看文档内容需另行发出指令。
+
+</details>
+
+<details>
+<summary><b>登录凭据保存在哪里？</b></summary>
+
+扫码页只监听本机回环地址。凭据保存在 Windows 凭据管理器或 macOS 登录钥匙串中。从 v1.5.0 开始，通用版使用独立的凭据和缓存目录，首次使用需扫码。退出时会向荣大服务器请求注销当前会话。
+
+</details>
+
+<details>
+<summary><b>二维码失效了怎么办？</b></summary>
+
+在原页面点击「刷新二维码」。如果本机登录服务已经关闭，回到 Agent 对话界面重新发送「登录荣大」。
+
+</details>

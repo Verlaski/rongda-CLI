@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="280" viewBox="0 0 1120 280" role="img" aria-labelledby="title">
+<title id="title">Rongda CLI · Project documents and version history</title>
+<defs>
+  <linearGradient id="bg" x2="1" y2=".35"><stop stop-color="#0a1938"/><stop offset="1" stop-color="#103f87"/></linearGradient>
+  <linearGradient id="blue" x2=".7" y2="1"><stop stop-color="#52ccff"/><stop offset="1" stop-color="#1954ea"/></linearGradient>
+  <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="11" cy="11" r="1.2" fill="#8dd5ff" opacity=".24"/></pattern>
+  <clipPath id="frame"><rect width="1120" height="280" rx="24"/></clipPath>
+  <g id="file">
+    <path d="M13 0H86L119 33V138Q119 151 106 151H13Q0 151 0 138V13Q0 0 13 0Z"/>
+    <path d="M86 0V22Q86 33 97 33H119" fill="#75a9ff" opacity=".48"/>
+    <path d="M22 45H56M22 68H94M22 85H83M22 102H65" fill="none" stroke="#3170dc" stroke-width="7" stroke-linecap="round"/>
+  </g>
+</defs>
+<g clip-path="url(#frame)" font-family="Arial,Helvetica,sans-serif">
+  <rect width="1120" height="280" fill="url(#bg)"/>
+  <rect x="540" width="580" height="280" fill="url(#grid)"/>
+  <g stroke="#61c7ff" fill="none" opacity=".2"><circle cx="875" cy="140" r="193"/><circle cx="875" cy="140" r="241"/></g>
+  <g transform="translate(62 55)">
+    <rect width="66" height="66" rx="18" fill="url(#blue)"/>
+    <path d="M26 44H21a9 9 0 0 1-2-17.8 14 14 0 0 1 27.6-2 10 10 0 0 1-1 19.8H40M33 50V31m-7 7 7-7 7 7" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="88" y="53" font-size="68" font-weight="700" letter-spacing="-2" fill="white">Rongda <tspan fill="#73dfff">CLI</tspan></text>
+    <text y="116" font-size="25" fill="#d2e5ff">Project documents for AI agents</text>
+    <text y="165" font-size="17" font-family="Consolas,monospace" fill="#92bdf8"><tspan fill="#67efd0">❯ </tspan>rongda.py whoami --projects</text>
+  </g>
+  <use href="#file" transform="translate(733 77) rotate(-13 60 76)" fill="#5795f0"/>
+  <use href="#file" transform="translate(810 60) rotate(-4 60 76)" fill="#a2d5ff"/>
+  <use href="#file" transform="translate(883 50) rotate(9 60 76)" fill="#f7fbff"/>
+  <g transform="translate(960 190)">
+    <circle r="34" fill="#60eed0" stroke="#123d81" stroke-width="6"/>
+    <path d="M-12 0-4 9 13-10" fill="none" stroke="#063655" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</g>
+</svg>
