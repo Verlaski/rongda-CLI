@@ -6,7 +6,7 @@
 
 **在 Agent 对话里查项目、读底稿、下载历史版本，确认后再上传修订稿。**
 
-[![下载荣大 CLI v1.5.0](https://img.shields.io/badge/下载CLI-v1.5.0-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/raw/v1.5.0/rongda-cli-1.5.0.zip)
+[![下载荣大 CLI v1.5.1](https://img.shields.io/badge/下载CLI-v1.5.1-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/raw/v1.5.1/rongda-cli-1.5.1.zip)
 ![Python 3.11 / 3.12](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Windows 和 macOS](https://img.shields.io/badge/Windows-macOS-087F79?style=for-the-badge)
 
@@ -18,7 +18,7 @@
 
 ## 快速上手
 
-**1. 安装**　[下载荣大 CLI（ZIP）](https://github.com/Verlaski/rongda-CLI/raw/v1.5.0/rongda-cli-1.5.0.zip)，解压到本机。按[终端安装](#终端安装)配置依赖，或将解压后的目录添加到支持本地脚本的 Agent 技能目录。
+**1. 安装**　[下载荣大 CLI（ZIP）](https://github.com/Verlaski/rongda-CLI/raw/v1.5.1/rongda-cli-1.5.1.zip)，解压到本机。按[终端安装](#终端安装)配置依赖，或将解压后的目录添加到支持本地脚本的 Agent 技能目录。
 
 **2. 登录**　在 Agent 对话里发送 **「登录荣大」**。默认浏览器会打开本机登录页，用荣大智慧云 App 扫码并在手机上确认。
 

@@ -37,6 +37,13 @@ footer svg{color:#4081c7;flex:none}
 .done .area{box-shadow:none}.done .area:before,.done .area:after{display:none}
 @media(max-height:710px){body{padding:24px 16px 54px}main{padding:22px 18px 16px}.logo{width:42px}.area{width:min(218px,100%);margin:16px auto}h1{margin-top:10px}footer{margin-top:15px;padding-top:12px}}
 @media(max-width:520px){main{padding-inline:16px}.orb:nth-child(n+7){display:none}}
+.done .area{aspect-ratio:auto;height:96px;margin:22px auto 8px}
+#support{display:none;margin:17px auto 0;font-size:13px;color:#586d86}
+.done #support{display:block}
+#support a{display:inline-flex;align-items:center;gap:5px;color:#175ac2;text-decoration:none;font-weight:600;padding:5px 10px;border:1px solid #d9e6fa;background:#f5f9ff;border-radius:20px}
+#support a:hover{background:#e9f2ff}
+#support a:focus-visible{outline:2px solid #216ee2;outline-offset:3px}
+#support svg{flex:none}
 </style>
 </head>
 <body>
@@ -59,6 +66,8 @@ footer svg{color:#4081c7;flex:none}
 <p id="intro">打开荣大智慧云 App，扫描下方二维码</p>
 <div class="area"><img hidden id="code" alt="荣大智慧云登录二维码" draggable="false"><span id="icon" aria-hidden="true">···</span></div>
 <div role="status" aria-live="polite"><div id="status">正在准备二维码</div><p id="tip">请稍候</p></div>
+<p id="support">觉得好用？ <a href="https://github.com/Verlaski/rongda-CLI" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" title="在新标签页打开 GitHub 仓库">
+<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ffce55" stroke="#b77b09" stroke-width="1.5" stroke-linejoin="round" d="m12 2 3.1 6.4 7 1-5.1 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5.1-5 7-1Z"/></svg>去 GitHub 点个 Star ↗</a></p>
 <button id="refresh" hidden>刷新二维码</button>
 <footer><svg width="17" height="18" viewBox="0 0 20 22" fill="none" aria-hidden="true"><path d="M10 2 18 5v6c0 4-4 7-8 9-4-2-8-5-8-9V5Z" stroke="currentColor" stroke-width="1.7"/><path d="m6.5 10.5 2.5 2.6 4.7-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>登录凭据仅保存在本机系统凭据库</footer>
 <p class="note">第三方工具，非荣大官方出品</p>
