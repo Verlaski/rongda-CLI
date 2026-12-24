@@ -12,7 +12,7 @@ sys.stderr.reconfigure(encoding="utf-8")
 
 
 def doctor():
-    packages = ["httpx","qrcode","PIL","docx","openpyxl","pypdf","qcloud_cos"]
+    packages = ["httpx","qrcode","PIL","docx","openpyxl","pypdf","qcloud_cos","crcmod"]
     if sys.platform=="win32":
         packages.extend(["win32cred","win32crypt","win32com","win32event"])
     elif sys.platform=="darwin":
@@ -32,7 +32,7 @@ def number(value):
     return n
 
 
-INTRO = """荣大智慧云 · rongda-cli 1.5.4
+INTRO = """荣大智慧云 · rongda-cli 1.5.5
 让 Agent 直接接入荣大智慧云，自动下载项目文档、为云端已有文件上传新版本。新版本替换当前版，保留历史记录。每次上传都要先核对文件，再由你在对话中二次确认。"""
 
 GUIDE = """登录后可以直接这样说：
@@ -104,15 +104,20 @@ def parser():
         if name=="versions":
             t.add_argument("--page",type=number,default=1)
             t.add_argument("--size",type=number,default=20)
-        if name in ("read","download"):
+        if name=="read":
             t.add_argument("--version")
         if name=="download":
+            group=t.add_mutually_exclusive_group()
+            group.add_argument("--version")
+            group.add_argument("--recent",type=number,help="最近 N 版，含最新版本")
+            group.add_argument("--versions",nargs="+",help="指定多个版本号")
             t.add_argument("--dest",default="")
         if name=="read":
             t.add_argument("--offset",type=number,default=0)
             t.add_argument("--limit",type=number,default=4000)
         if name=="prepare":
             t.add_argument("local_file")
+            t.add_argument("--remark",default="",help="操作日志正文，自动加工具前缀")
     ls.add_argument("--page",type=number,default=0)
     ls.add_argument("--size",type=number,default=15)
     choice=cmds.add_parser("decide")
@@ -163,14 +168,16 @@ def run(args):
     if c=="prepare":
         import doc_actions
         doc_actions.invalidate("cli")
-        return review.prepare(addr,args.local_file)
+        return review.prepare(addr,args.local_file,args.remark)
     if c=="versions":
         api,row=control.resolve(addr,False)
         return service.list_versions(int(api.h["orgId"]),int(api.h["projectId"]),row["parentId"],row["id"],args.page,args.size)
     if c=="download":
         if args.version:
             return service.download_version(addr,args.version,args.dest)
-        return service.download_address(addr,args.dest)
+        if args.recent is not None and args.recent<1:
+            raise ValueError("最近版本数量须为正数")
+        return service.download_address(addr,args.dest,args.recent or 0,args.versions)
     if c=="read":
         if not 1<=args.limit<=50000:
             raise ValueError("limit 应在 1 到 50000 之间")

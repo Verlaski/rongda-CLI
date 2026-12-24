@@ -3,7 +3,7 @@ import re,hashlib,secrets,threading
 from dataclasses import dataclass
 from pathlib import Path
 import auth
-from rdapi import API,check,pick,version,summary,upload
+from rdapi import API,check,pick,version,summary,upload,operation_log,UploadBlocked
 from urllib.parse import quote,unquote
 
 def address(a,r,compact=False):
@@ -63,8 +63,8 @@ def live(a,r):
         if detail.get('userId') and not s.get('lockUserId'):s['lockUserId']=detail['userId']
     return s
 
-def writable(a,r):
-    s=live(a,r)
+def writable(a,r,checked=None):
+    s=checked if checked is not None else live(a,r)
     check(s['state']=='未锁定','禁止上传，'+s['state']+' '+str(s.get('userName') or ''))
     check(s.get('auditStatus') not in (None,0,1,6,8),'审核状态不允许更新或未能核实')
     a.post('/doc/project/docStatus',dict(ids=[r['id']],doType=2))
@@ -95,19 +95,24 @@ class Proposal:
     document: int
     previous: str
     generation: str = ""
+    remark: str = ""
 
 
 # 仅保留最近一次预检，避免换稿后误用前一份确认。编号只做关联，不代表用户同意。
 pending: dict[str,Proposal]={}
 mutex=threading.Lock()
-def proposal(url,local_file):
+def proposal(url,local_file,remark='',*,cli=False):
     epoch=auth.generation()
     with mutex:pending.clear()
-    a,r=resolve(url)
+    a,r=resolve(url,False)
+    remark=operation_log(remark,cli)
     path=Path(local_file)
     check(path.is_absolute(),'请传入本地绝对路径')
     path=path.resolve(strict=True)
-    info=upload(a,r['parentId'],r['id'],r['docName'],version(r),str(path),False)
+    try:
+        info=upload(a,r['parentId'],r['id'],r['docName'],parse_address(url)[-1],str(path),False,remark=remark)
+    except UploadBlocked as exc:
+        return dict(exc.details,address=url,local_file=str(path),target=summary(r))
     ctx=context(a,r['parentId'])
     org=next(x['orgName'] for x in a.post('/global/org/v420/getOrgInfosByCrmId') if str(x['id'])==a.h['orgId'])
     full='/'.join([org,ctx['project']]+[x['name'] for x in ctx['folders']]+[r['docName']])
@@ -118,7 +123,7 @@ def proposal(url,local_file):
                 message='仅预检，未上传。请核对两端文件与版本，直接在对话中回复是否上传。')
     with mutex:
         pending.clear()
-        pending[request_id]=Proposal(url,str(path),digest,ctx,a.h['crmId'],r['docId'],version(r),epoch)
+        pending[request_id]=Proposal(url,str(path),digest,ctx,a.h['crmId'],r['docId'],version(r),epoch,remark)
     return info
 
 
@@ -139,4 +144,65 @@ def commit(request_id, user_reply, decision):
     check(a.h['crmId']==item.account and r['docId']==item.document and
           context(a,r['parentId'])==item.context,'账号、项目、路径或文件已变化，请重新预检')
     return upload(a,r['parentId'],r['id'],r['docName'],item.previous,item.local,True,
-                  approved_digest=item.digest,expected_doc_id=item.document,expected_generation=item.generation)
+                  approved_digest=item.digest,expected_doc_id=item.document,expected_generation=item.generation,remark=item.remark)
+
+
+def download_history(url, destination, recent=0, versions=None):
+    """Pin version records before starting any transfers."""
+    from concurrent.futures import ThreadPoolExecutor
+    import platform_store as store
+    import tempfile
+    check((recent > 0 and versions is None) or (recent == 0 and versions),
+          "请指定最近版本数量或版本列表，二选一")
+    wanted = []
+    for label in versions or []:
+        check(re.fullmatch(r"[vV]?[1-9][0-9]*",label),"版本号格式错误")
+        wanted.append("V"+label.upper().removeprefix("V"))
+    check(len(set(wanted))==len(wanted),"不能重复指定版本")
+    epoch = auth.generation()
+    a,r = resolve(url,False)
+    try:
+        def verify():
+            check(epoch==auth.generation(),"账号已变化，停止下载")
+        selected = {}
+        page = 1
+        while True:
+            verify()
+            data=a.post('/doc/project/v355/getDocVersionList',pick(r,'docId','docName','parentId'),
+                        sourceName='项目文档',paperFlag=False,pageNo=page,pageSize=100)
+            previous=len(selected)
+            for item in data['list']:
+                label=version(item)
+                check(item['docId']==r['docId'] and re.fullmatch(r"V[1-9][0-9]*",label),"历史记录不匹配")
+                check(label not in selected,"版本记录重复，请刷新")
+                selected[label]=item
+            if page>=int(data['pages']) or (wanted and all(v in selected for v in wanted)):
+                break
+            check(len(selected)>previous,"历史分页不完整")
+            page+=1
+        if recent:
+            wanted=sorted(selected,key=lambda v:int(v[1:]),reverse=True)[:recent]
+            check(wanted and wanted[0]==version(r),"历史记录与当前版本不一致，请刷新")
+        check(all(v in selected and selected[v].get("docRfs") for v in wanted),"指定版本不存在或缺少存储记录")
+        verify()
+        base=Path(destination) if destination else store.downloads()/'历史版本'
+        check(base.is_absolute(),"请提供绝对目录")
+        base.mkdir(parents=True,exist_ok=True)
+        folder=tempfile.mkdtemp(dir=base,prefix="versions-")
+        def download(label):
+            try:
+                verify()
+                item=selected[label]
+                out=a.download(r,folder,item)
+                return dict(version=label,**pick(out,"file","bytes"),**pick(item,"userName","updateTime","docDescript"))
+            except Exception as exc:
+                return dict(version=label,error=str(exc) if isinstance(exc,(ValueError,RuntimeError)) else type(exc).__name__)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results=list(pool.map(download,wanted))
+        verify()
+        done=sum("file" in row for row in results)
+        return dict(view="download-set",environment="生产环境",logged_in=True,directory=folder,
+                    total=len(results),completed=done,requested=recent or len(wanted),items=results,
+                    status="complete" if done==len(results) else "partial" if done else "failed")
+    finally:
+        a.client.close()

@@ -24,6 +24,8 @@ def register(commands):
             else "只读查询。",
         )
         scope(cmd)
+        if op == "upload":
+            cmd.add_argument("--remark",default="",help="文件版本操作日志正文，目录上传共用")
         if op == "search":
             cmd.add_argument("name", nargs="?", default="", help="文件名关键词")
             for flag, desc in [
@@ -166,5 +168,5 @@ def run(a):
         getattr(a, "entry", 0),
         getattr(a, "dest_folder", getattr(a, "parent", 0)),
         getattr(a, "value", ""),
-        channel="cli",
+        channel="cli",remark=getattr(a,"remark",""),
     )

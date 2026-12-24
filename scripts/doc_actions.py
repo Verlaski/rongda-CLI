@@ -17,7 +17,7 @@ import documents as docs
 from documents import BASE, node, project, verify
 import platform_store as store
 from folder_download import component, pages
-from rdapi import check, permission, pick, stage, version
+from rdapi import UploadBlocked, operation_log, check, permission, pick, stage, version
 
 from doc_contract import ACTIONS
 
@@ -107,7 +107,8 @@ def vacant(api, parent, name, kind):
             docSource=0,
         ),
     )
-    check(result and result["docName"] == name, "名称冲突或服务器要求改名，未执行")
+    if not result or result["docName"] != name:
+        raise UploadBlocked("NAME_CONFLICT","名称冲突或服务器要求改名，未执行")
 
 
 def create_dir(api, parent, name):
@@ -180,7 +181,7 @@ def first_file(api, parent, p, entry):
         )
         tmp.seek(0)
         verify(api)
-        key = stage(api, p, tmp)
+        key, entry["crc64"] = stage(api, p, tmp)
     verify(api)
     common = dict(
         docName=name,
@@ -197,7 +198,7 @@ def first_file(api, parent, p, entry):
             parentId=parent,
             docSource=0,
             createBy=uid,
-            docDescript="",
+            docDescript=entry["remark"],
             validateName=False,
             docHashcode=md5.hexdigest(),
         ),
@@ -213,6 +214,7 @@ def first_file(api, parent, p, entry):
             docType=0,
             docName=name,
             docId=doc["docId"],
+            docDescript=entry["remark"],
             docSize=entry["size"],
             docPath=key,
             rfsId=doc["rfsId"],
@@ -240,7 +242,10 @@ def run_files(files, execute):
     """The same manifest order is used for preview and receipts, even on partial failure."""
     def one(entry):
         try:
-            return dict(path=entry["path"], **execute(entry))
+            result=execute(entry)
+            return dict(path=entry["path"], **pick(entry,"remark","crc64"), **result)
+        except UploadBlocked as exc:
+            return dict(path=entry["path"],**exc.details)
         except Exception as exc:
             return dict(path=entry["path"], status="unverified", message=safe_error(exc))
 
@@ -283,24 +288,26 @@ def import_tree(api, parent, local, entries):
     return dict(result, created=created)
 
 
-def batch_plan(api, specs, root):
+def batch_plan(api, specs, root, cli):
     from rdapi import upload
     check(isinstance(specs,list) and specs, "需要非空文件清单")
     org, pid = int(api.h["orgId"]), int(api.h["projectId"])
-    seen, docs_seen = set(), set()
+    seen, docs_seen = {}, {}
 
     def inspect(spec):
         check(isinstance(spec,dict) and isinstance(spec.get("local_file"),str)
-              and set(spec) in ({"local_file","target_folder"},{"local_file","file_address"}),
+              and set(spec)-{"remark"} in ({"local_file","target_folder"},{"local_file","file_address"}),
               "每项需要 local_file，另选 target_folder 或 file_address 之一")
         p = Path(spec["local_file"])
         check(p.is_file(), "批量清单只接受文件，整目录请用 upload")
         entry = manifest(spec["local_file"])[0]
-        entry["local_file"] = str(p)
+        entry.update(local_file=str(p),can_upload=True,
+                     remark=operation_log(spec.get("remark",""),cli,new="file_address" not in spec))
         if "file_address" in spec:
             o, project_id, parent, fid, name, ver = control.parse_address(spec["file_address"])
             check((o,project_id)==(org,pid), "批量上传仅限同一项目")
             preview = upload(api,parent,fid,name,ver,str(p),False)
+            entry.update(pick(preview,"expected_version","current_version","version_conflict","state"))
             row = preview["target"]
             entry.update(file_id=fid,document=row["docId"],from_version=ver,
                          to_version="V"+str(int(ver[1:])+1),name=name)
@@ -317,14 +324,28 @@ def batch_plan(api, specs, root):
         entry.update(parent=parent,path="/".join(root+folders+[name]))
         return entry
 
+    def inspect_one(spec):
+        try:
+            return inspect(spec)
+        except Exception as exc:
+            failed=pick(spec,"local_file","file_address","target_folder") if isinstance(spec,dict) else {}
+            if isinstance(exc,UploadBlocked):
+                return dict(failed,**exc.details)
+            return dict(failed,can_upload=False,reason="PREFLIGHT_FAILED",message=safe_error(exc))
+
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        entries=list(pool.map(inspect,specs))
+        entries=list(pool.map(inspect_one,specs))
     for item in entries:
-        key=(item["parent"],item["name"].casefold())
-        check(key not in seen and item.get("document") not in docs_seen,"清单目标重复")
-        seen.add(key)
+        if not item["can_upload"]:
+            continue
+        keys=[(seen,(item["parent"],item["name"].casefold()))]
         if "document" in item:
-            docs_seen.add(item["document"])
+            keys.append((docs_seen,item["document"]))
+        for index,key in keys:
+            if key in index:
+                for duplicate in (item,index[key]):
+                    duplicate.update(can_upload=False,reason="DUPLICATE_TARGET",message="清单目标重复")
+            index[key]=item
     return entries
 
 
@@ -335,8 +356,8 @@ def submit_batch(api, entries):
         if "file_id" not in e:
             return dict(status="verified", id=first_file(api,e["parent"],Path(e["local_file"]),e),version="V1")
         r=upload(api,e["parent"],e["file_id"],e["name"],e["from_version"],e["local_file"],True,
-                 approved_digest=e["digest"],expected_doc_id=e["document"],expected_generation=api.epoch)
-        return dict(status=r["status"], id=e["file_id"],
+                 approved_digest=e["digest"],expected_doc_id=e["document"],expected_generation=api.epoch,remark=e["remark"])
+        return dict(status=r["status"], id=e["file_id"],crc64=r.get("crc64"),
                     version=e["to_version"] if r["status"]=="verified" else None,
                     message=r.get("message",""))
     return run_files(entries,send)
@@ -393,7 +414,10 @@ def build(api, args):
     )
     if op == "upload-many":
         check(not fid and not parent,"每个文件单独指定目标")
-        entries=batch_plan(api,name,root)
+        entries=batch_plan(api,name,root,args["cli"])
+        blocked=sum(not e["can_upload"] for e in entries)
+        if blocked:
+            return dict(plan,status="blocked",can_upload=False,blocked_count=blocked,total=len(entries),entries=entries)
         return dict(plan,entries=entries,bytes=sum(e["size"] for e in entries),total=len(entries))
     if op in ("upload", "mkdir", "mkdirs"):
         check(not fid, "新建时仅传目标目录")
@@ -420,6 +444,9 @@ def build(api, args):
             )
         if op == "upload":
             items = manifest(name)
+            for item in items:
+                if not item["folder"]:
+                    item["remark"]=operation_log(args["remark"],args["cli"],new=True)
             plan.update(
                 local_path=name,
                 entries=items,
@@ -432,15 +459,19 @@ def build(api, args):
     return inspect_change(api, args, plan, root)
 
 
-def prepare(org, pid, action, entry_id=0, target_folder=0, value="", channel=CHANNEL):
+def prepare(org, pid, action, entry_id=0, target_folder=0, value="", channel=CHANNEL, remark=""):
     args = dict(
-        action=action, entry_id=entry_id, target_folder=target_folder, value=value
+        action=action, entry_id=entry_id, target_folder=target_folder, value=value,cli=channel=="cli",remark=remark
     )
     nonce = secrets.token_hex(16)
     with store.session_lock():
         pending(channel, dict(nonce=nonce))
     with project(org, pid) as api:
         plan = build(api, args)
+        if plan.get("status")=="blocked":
+            for entry in plan["entries"]:
+                entry.pop("digest",None)
+            return plan
         record = dict(
             nonce=nonce,
             org=org,
@@ -500,6 +531,10 @@ def decide(request_id, decision, user_reply, channel=CHANNEL):
             "账号已变化",
         )
         plan = build(api, args)
+        if plan.get("status")=="blocked":
+            for entry in plan["entries"]:
+                entry.pop("digest",None)
+            return plan
         check(stamp(plan) == record["digest"], "内容、路径或云端状态已变化，请重新预检")
         verify(api)
         try:

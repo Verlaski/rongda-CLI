@@ -58,7 +58,9 @@ def list_versions(org_id, project_id, parent_id, file_id, page=1, page_size=50):
 def file_status(file_address):
     """按 rongda:// 地址查询实时锁类型、占用者和当前版本。"""
     a, r = resolve(file_address, False)
-    return panel('status', **context(a, r['parentId']), source=summary(r), address=address(a, r), parent_id=r['parentId'], file_id=r['id'], state=live(a, r))
+    source = summary(r)
+    source.pop('lockState', None)
+    return panel('status', **context(a, r['parentId']), source=source, address=address(a, r), parent_id=r['parentId'], file_id=r['id'], state=live(a, r))
 
 def save_current(a, r, destination):
     org_id, project_id = (int(a.h['orgId']), int(a.h['projectId']))
@@ -73,8 +75,11 @@ def save_current(a, r, destination):
     finally:
         a.client.close()
 
-def download_address(file_address, destination=''):
-    """下载复制地址指定的文件，版本变化时需刷新。"""
+def download_address(file_address, destination='', recent=0, versions=None):
+    """默认下载地址指定的当前版本。多版下载按实时历史记录取回，另建目录，文件名带版本号。"""
+    if recent or versions is not None:
+        from control import download_history
+        return download_history(file_address, destination, recent, versions)
     a, r = resolve(file_address)
     return save_current(a, r, destination)
 

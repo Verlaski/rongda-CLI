@@ -110,13 +110,30 @@ class API:
         except httpx.HTTPError as e:raise RuntimeError('文件下载失败 '+type(e).__name__) from None
         finally:temp.unlink(missing_ok=True)
 def summary(r):
-    return pick(r,'id','docId','parentId','projId','projectId','createUserName','userName','docDescript','docName','docSize','docType','docVersionNumber','updateUserName','updateTime','lockState','hasDownBtn','hasUploadBtn')
+    return {k:v for k,v in pick(r,'id','docId','parentId','projId','projectId','createUserName','userName','docDescript','docName','docSize','docType','docVersionNumber','updateUserName','updateTime','lockState','hasDownBtn','hasUploadBtn').items() if v is not None}
 
 def permission(a,r,key):
     ok=a.post('/doc/validateFilePermByUserId',dict(ids=str(r['id']),key=key,docSource=0))
     check(ok is True,'未确认权限 '+key)
 
+class UploadBlocked(ValueError):
+    def __init__(self, reason, message, **details):
+        super().__init__(message)
+        self.details = dict(status="blocked", can_upload=False, reason=reason,
+                            message=message, **details)
+
+
+def operation_log(remark, cli, *, new=False):
+    import re
+    check(isinstance(remark,str), "操作日志需为文本")
+    text = " ".join(remark.split())
+    text = re.sub(r"^(?:【Rongda-(?:CLI|MCP)】\s*)+", "", text, flags=re.I)
+    return ("【Rongda-CLI】" if cli else "【Rongda-MCP】") + (text or ("新增文件" if new else "上传修订稿"))
+
+
 def stage(a,path,source):
+    import crcmod
+    crc = crcmod.Crc(0x142F0E1EBA9EA3693, initCrc=0, rev=True, xorOut=0xffffffffffffffff)
     from qcloud_cos import CosConfig,CosS3Client
     logging.getLogger('qcloud_cos').setLevel(logging.CRITICAL)
     try:
@@ -134,23 +151,29 @@ def stage(a,path,source):
         try:
             parts=[]
             while block:=source.read(10*1024*1024):
+                crc.update(block)
                 n=len(parts)+1
                 item=client.upload_part(**ref,UploadId=uid,PartNumber=n,Body=block,EnableMD5=True)
                 parts.append(dict(PartNumber=n,ETag=item['ETag']))
-            client.complete_multipart_upload(**ref,UploadId=uid,MultipartUpload={'Part':parts})
+            completed=client.complete_multipart_upload(**ref,UploadId=uid,MultipartUpload={'Part':parts})
         except Exception:
             try:client.abort_multipart_upload(**ref,UploadId=uid)
             except Exception:pass
             raise
 
-        return key
+        remote = completed.get("x-cos-hash-crc64ecma")
+        if remote is not None and str(remote) != str(crc.crcValue):
+            raise UploadBlocked("CRC64_MISMATCH","COS 完整文件 CRC64 不匹配，未登记荣大版本")
+        return key, "verified" if remote is not None else "unavailable"
+    except UploadBlocked:
+        raise
     except Exception as e:
         import re
         issues=re.findall('SSLError|RemoteDisconnected|ConnectionError|Timeout|ConnectionResetError|TypeError|OSError|ProxyError|CERTIFICATE_VERIFY_FAILED|SSLV3_ALERT_BAD_RECORD_MAC|ReadError|ValueError|InvalidArgument',str(e))
         raise RuntimeError(str(issues)+' COS 上传未完成 '+type(e).__name__+' '+str(getattr(e,'get_error_code',lambda:'' )())) from None
 
 
-def upload(a,parent,file_id,expected_name,expected_version,local_file,commit,approved_digest=None,expected_doc_id=None,expected_generation=None):
+def upload(a,parent,file_id,expected_name,expected_version,local_file,commit,approved_digest=None,expected_doc_id=None,expected_generation=None,remark=""):
     from control import writable
     p=Path(local_file)
     check(p.is_absolute() and p.is_file() and p.stat().st_size,'本地文件无效')
@@ -158,19 +181,29 @@ def upload(a,parent,file_id,expected_name,expected_version,local_file,commit,app
     r=a.file(parent,file_id)
     if commit:
         check(expected_doc_id and r['docId']==expected_doc_id,'目标文档已变化，请重新预检')
-    check(r['docName']==expected_name and version(r)==expected_version,'文件名或版本已变化，当前 '+version(r))
-    check(not r.get('isLink') and r.get('lockState') in (None,-1),'文件可能为链接或已锁定')
+    from control import live
+    state = live(a,r)
+    detail = dict(expected_version=expected_version,current_version=version(r),
+                  version_conflict=version(r)!=expected_version,state=state)
+    if detail["version_conflict"]:
+        raise UploadBlocked("VERSION_CONFLICT","版本已变化，当前 "+version(r),**detail)
+    if r['docName']!=expected_name:
+        raise UploadBlocked("RENAMED","文件名已变化",**detail)
+    if state.get("state")!="未锁定" or r.get("lockState") not in (None,-1):
+        raise UploadBlocked("LOCKED" if state.get("lockState") else "LOCK_UNKNOWN",
+                            "禁止上传，"+state["state"]+" "+str(state.get("userName") or ""),**detail)
+    check(not r.get("isLink"),"文件为链接")
     permission(a,r,'file_upload')
     project=next((x['name'] for x in a.projects() if str(x['id'])==a.h['projectId']),None)
     check(project,'项目不在可用列表内')
-    def guard():
+    def guard(checked=None):
         if commit:check(auth.generation()==expected_generation,'登录状态已变化，请重新预检')
-        writable(a,r)
+        writable(a,r,checked)
         now=a.post('/doc/project/get',dict(id=file_id))
         check(all(now.get(k)==r.get(k) for k in ('id','projectId','parentId','docId','docName','docVersionNumber')) and now.get('lockState') in (None,-1),'远端已变化，停止提交')
-    guard()
-    info=dict(project=project,org_id=a.h['orgId'],target=summary(r),local_file=str(p),bytes=p.stat().st_size)
-    if not commit:return dict(status='preview',**info)
+    guard(state)
+    info=dict(remark=remark,project=project,org_id=a.h['orgId'],target=summary(r),local_file=str(p),bytes=p.stat().st_size)
+    if not commit:return dict(status='preview',can_upload=True,**detail,**info)
     with tempfile.TemporaryFile() as snapshot,p.open('rb') as src:
         digest=hashlib.md5(usedforsecurity=False)
         while chunk:=src.read(1024*1024):
@@ -184,16 +217,16 @@ def upload(a,parent,file_id,expected_name,expected_version,local_file,commit,app
         for attempt in range(3):
             try:
                 snapshot.seek(0)
-                key=stage(a,p,snapshot)
+                key,info['crc64']=stage(a,p,snapshot)
                 break
             except RuntimeError as e:
                 if attempt==2 or not any(x in str(e) for x in ('SSLError','RemoteDisconnected','ConnectionError','Timeout','ReadError')):raise
                 guard()
     guard()
     uid=int(a.h['userId'])
-    common=dict(docName=r['docName'],docSize=info['bytes'],projId=int(a.h['projectId']),updateBy=uid,docPath=key,xbType=r.get('xbType') or 0)
+    common=dict(docDescript=remark,docName=r['docName'],docSize=info['bytes'],projId=int(a.h['projectId']),updateBy=uid,docPath=key,xbType=r.get('xbType') or 0)
     try:
-        doc=a.post('/doc/insert',dict(**common,parentId=parent,docSource=0,createBy=uid,docDescript='',validateName=False,docHashcode=digest.hexdigest()))
+        doc=a.post('/doc/insert',dict(**common,parentId=parent,docSource=0,createBy=uid,validateName=False,docHashcode=digest.hexdigest()))
         check(doc.get('rfsId'),'未返回文件存储编号')
         guard()
         a.post('/doc/project/addDocVersion',dict(**common,id=file_id,docId=r['docId'],docRfs=doc['rfsId']),sourceName='项目文档',projectName=project)

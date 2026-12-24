@@ -27,11 +27,12 @@ def invalidate():
                 db.execute("DELETE FROM review")
 
 
-def prepare(address, local_file):
+def prepare(address, local_file, remark=""):
     if store.MAC:
         with store.session_lock():
             store.delete_secret(store.REVIEW)
-        info=control.proposal(address,local_file)
+        info=control.proposal(address,local_file,remark,cli=True)
+        if 'request_id' not in info:return info
         rid=info["request_id"]
         item=control.pending.pop(rid)
         with store.session_lock():
@@ -42,7 +43,8 @@ def prepare(address, local_file):
     # A new preflight revokes the old one even if the new file fails validation.
     with closing(_database()) as db:
         db.execute("DELETE FROM review")
-        info = control.proposal(address, local_file)
+        info = control.proposal(address, local_file,remark,cli=True)
+        if 'request_id' not in info:return info
         rid = info["request_id"]
         item = control.pending.pop(rid)
         data = json.dumps(asdict(item), ensure_ascii=False).encode("utf8")

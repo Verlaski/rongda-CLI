@@ -6,7 +6,7 @@
 
 **在 Agent 对话里查项目、读底稿、下载历史版本，一次确认，批量上传新文件和修订稿。**
 
-[![下载荣大 CLI v1.5.4](https://img.shields.io/badge/下载CLI-v1.5.4-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.4/rongda-cli-1.5.4.zip)
+[![下载荣大 CLI v1.5.5](https://img.shields.io/badge/下载CLI-v1.5.5-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.5/rongda-cli-1.5.5.zip)
 ![Python 3.11 / 3.12](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Windows 和 macOS](https://img.shields.io/badge/Windows-macOS-087F79?style=for-the-badge)
 
@@ -18,7 +18,7 @@
 
 ## 快速上手
 
-**1. 安装**　[下载荣大 CLI（ZIP）](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.4/rongda-cli-1.5.4.zip)，解压到本机。按[终端安装](#终端安装)配置依赖，或将解压后的目录添加到支持本地脚本的 Agent 技能目录。
+**1. 安装**　[下载荣大 CLI（ZIP）](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.5/rongda-cli-1.5.5.zip)，解压到本机。按[终端安装](#终端安装)配置依赖，或将解压后的目录添加到支持本地脚本的 Agent 技能目录。
 
 **2. 登录**　在 Agent 对话里发送 **「登录荣大」**。默认浏览器会打开本机登录页，用荣大智慧云 App 扫码并在手机上确认。
 
@@ -55,18 +55,22 @@
 
 **下载无需二次确认。上传分两轮完成。** 即使 Agent 开启自动执行模式，也应先展示预检结果，等待你在下一条消息中明确同意。
 
-> **你**　用修订稿更新《采购说明.docx》。
+> **你**　用修订稿更新《采购说明.docx》，这次补充了主要供应商的采购数据。
 >
 > **Agent**　预检通过，尚未上传。<br>
 > 云端　`示例组织 / 星河项目 / 业务底稿 / 采购说明.docx`<br>
 > 本地　`D:\工作稿\采购说明修订稿.docx` · 28 KB<br>
 > 版本　**V3 → V4** · 未锁定<br>
+> 操作日志　【Rongda-CLI】补充主要供应商的采购数据<br>
 > 确认上传这个版本吗？
 >
 > **你**　可以，传吧。
 >
 > **Agent**　已核验云端版本为 **V4**，原文件名保留，V3 仍可下载。
 
+- **操作日志**会在预检时展示，确认后随版本提交。用 `--remark` 写修订说明，批量清单中可逐项填 `remark`。CLI 自动加上 `【Rongda-CLI】` 前缀。
+- **批量预检**集中列出版本变化、锁定及同名冲突。出现阻塞项时整批暂停，处理后重新预检。
+- **传输校验**在登记版本前核对 COS 返回的整文件 CRC64。不一致时停止登记，缺少校验值时标记为 `unavailable`。
 - **批量上传**时，同一项目的新文件和修订稿可列在一张清单里。核对后回复“全部上传”，最多 4 个文件同时传输。若只想上传其中几份，请先取消并重新预检。部分失败时逐项核对，已成功的文件会保留。
 - **提交前**再次检查账号、路径、本地内容、云端版本和锁状态。确认语义由 Agent 判断，回复“取消”即可作废本次预检。
 - **锁定时**停止上传。手动锁不会打开 Office，只能解除本人设置的手动锁。编辑占用不能通过手动解锁解除。
@@ -111,6 +115,8 @@ python3.12 -m venv .venv
 | `projects <组织ID>` · `list <组织ID> <项目ID>` | 目录默认每页 15 项，加 `--detailed` 查看完整字段 |
 | `versions <地址>` · `download <地址> --version V2` | 查看版本记录、下载指定版本 |
 | `search <组织ID> <项目ID> --content 关键词` | 跨目录搜索正文 |
+| `download <地址> --recent 2` | 取回最近两版，包含当前版本 |
+| `download <地址> --versions V2 V5` | 指定多版，按版本号另存到同一新目录 |
 | `download-folder <组织ID> <项目ID> <目录ID>` | 下载当前文件夹及子目录 |
 | `upload-many <组织ID> <项目ID> @清单路径` | 预检混合上传清单，确认时用 `decide-action` |
 | `doctor --online <组织ID> <项目ID>` | 只读检查在线查询能力 |

@@ -1,7 +1,7 @@
 ---
 name: rongda-cli
 metadata:
-  version: "1.5.4"
+  version: "1.5.5"
 description: 用户询问荣大智慧云（融大、rongda-cli）的用法或账号，提供 rongda:// 地址，或要求在荣大查找、读取、下载、上传、整理项目文档及管理版本、锁和提醒时使用。每次上传都必须在对话中另行确认。
 ---
 
@@ -49,6 +49,7 @@ description: 用户询问荣大智慧云（融大、rongda-cli）的用法或账
 - `read 地址 [--version V2] [--offset 0] [--limit 4000]` 临时读取，按 `next_offset` 续读。支持 DOCX、文字 PDF、XLSX/XLSM 缓存值、TXT、CSV、MD。旧 DOC 或扫描件需先下载再另行处理。
 - `download 地址 [--version V2] [--dest 绝对目录]` 保存文件，`readonly 地址 [--version V2]` 生成本机只读副本，不启动 Office。省略版本取当前版。默认下载到系统下载目录下的“荣大智慧云”，不覆盖同名文件。报告实际落盘路径，区分下载版本和查询时的最新版本。
 - `download-folder O P 目录ID [--dest 绝对目录]` 递归保留目录结构和空目录，下载各文件当前版。只有明确要求下载整个项目时才传 `0`。报告文件数、子目录数、大小和失败路径，仅 `complete` 表示全部完成。
+- 比对最近几版可用 `download 地址 --recent 2`（含最新版本），指定多版用 `download 地址 --versions V2 V5`，两者均支持 `--dest 绝对目录`。按实际历史取回，检查返回版本、数量及逐项失败。
 - `download-many 地址1 地址2 [--dest 绝对目录] [--background]` 下载同项目多份文件，按序号分目录。后台返回 `job_id`，同一登录期间用 `jobs list`、`jobs show 任务编号 [--page 1]` 查进度，每页 30 项。`jobs pause 任务编号`、`jobs cancel 任务编号` 在文件间生效。`jobs resume 任务编号` 续跑未完成项，`jobs retry 任务编号` 只重试失败项。
 
 ## 协作与文件锁
@@ -61,9 +62,9 @@ description: 用户询问荣大智慧云（融大、rongda-cli）的用法或账
 
 | 目标 | 预检命令 | 影响 |
 | --- | --- | --- |
-| 更新已有文件 | `prepare 地址 本地文件绝对路径` | 扩展名须一致，保留线上文件名并追加版本。 |
+| 更新已有文件 | `prepare 地址 本地文件绝对路径 [--remark 修订说明]` | 扩展名须一致，保留线上文件名并追加版本。 |
 | 同项目多文件 | `upload-many O P @清单绝对路径` 或直接传 JSON 数组 | 可混合新增和更新。一次预检、一次确认，最多 4 个文件并行。 |
-| 首次上传 | `upload O P 本地绝对路径 [--parent ID]` | 新增文件或整棵新目录。部分失败时可能已有条目写入。 |
+| 首次上传 | `upload O P 本地绝对路径 [--parent ID] [--remark 说明]` | 新增文件或整棵新目录。部分失败时可能已有条目写入。 |
 | 建目录 | `mkdir O P 名称 [--parent ID]`、`mkdirs O P '["甲","乙"]' [--parent ID]` | 多个同级目录用 JSON 名称数组。 |
 | 改名、移动、复制 | `rename O P ID 新名称`、`move O P ID 目标目录ID`、`copy O P ID 目标目录ID` | 同项目内操作。目录改名或移动须说明子项范围。复制仅限文件或空目录，可能异步完成。 |
 | 删除与恢复 | `trash O P ID`、`restore O P 回收记录ID` | 仅文件或空目录可移入回收站。从 `recycle` 取恢复编号，不清空回收站。 |
@@ -72,11 +73,15 @@ description: 用户询问荣大智慧云（融大、rongda-cli）的用法或账
 | 管理收藏 | `favorite O P ID`、`unfavorite O P ID` | 加入或取消收藏。 |
 | 管理提醒 | `watch O P ID`、`unwatch O P ID` | 给本人设置荣大提醒。仅关闭本机曾设置的文件提醒，先说明可能影响其他接收人。`reminder` 是文件级标志，不能证明本人收到通知。Agent 不主动推送。 |
 
+每份上传都根据实际改动拟写一句简短说明，填 `--remark` 或批量每项的 `remark`。目录上传共用一句。只传正文，不加工具名、模型名或人名。工具自动生成“【Rongda-CLI】主要更新内容”，在确认时原样展示，对团队可见，位置为文件版本中的操作日志。不清楚改动时用默认说明，不编造。修改说明需重做预检。
+
+预检已检查实时锁和版本，无需另查。`blocked` 时一次列出所有冲突和占用人，不提交、不自动解锁。`crc64` 表示存储传输校验，`unavailable` 表示未获得校验值，不等同已校验。
+
 同项目多份文件一次交给 `upload-many`，不要逐个调用 `prepare` 或 `upload`。UTF-8 JSON 清单每项都传 `local_file`，新增指定 `target_folder`，修订稿指定 `file_address`。例如：
 
 ```json
-[{"local_file":"D:/工作/新增.docx","target_folder":0},
- {"local_file":"D:/工作/修订.docx","file_address":"rongda://10/2/0/30/demo.docx?version=V2"}]
+[{"local_file":"D:/工作/新增.docx","target_folder":0,"remark":"新增采购清单"},
+ {"local_file":"D:/工作/修订.docx","remark":"补充采购数据","file_address":"rongda://10/2/0/30/demo.docx?version=V2"}]
 ```
 
 逐行展示两端路径、大小、版本变化和合计，问一次“确认上传以上全部文件吗？”仅同意部分时取消原批，重建清单。整目录上传先建目录，再并行传文件。按 `results` 逐项核对，不整批重试。跨项目分别预检和确认。
