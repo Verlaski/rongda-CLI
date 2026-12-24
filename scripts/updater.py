@@ -29,9 +29,8 @@ def version(text):
 
 
 def installed(root):
-    if not (root/"SKILL.md").is_file():
-        return VERSION
-    doc = (root/"SKILL.md").read_text(encoding="utf-8-sig")
+    manifest=(root/"distribution" if root==DEV_ROOT else root)/"SKILL.md"
+    doc=manifest.read_text(encoding="utf-8-sig")
     header = doc.split("---", 2)[1] if doc.startswith("---") else ""
     found = re.search(r'''(?m)^\s*version:\s*["']?([0-9.]+)["']?\s*$''', header)
     if not found or "name: rongda-cli" not in header.splitlines():
@@ -166,9 +165,28 @@ def provenance(root, here):
     return {"source":"unknown"}
 
 
-def update(apply=False):
+def update(apply=False, *, runtime="CLI"):
+    # VERSION is captured when the process starts. The installation can change
+    # underneath a long-running MCP server, even before its first update check.
+    result = _update(apply)
+    disk = result.get("current")
+    latest = result.get("latest")
+    stale = disk is not None and disk != VERSION
+    result.update(installed_version=disk, running_version=VERSION, runtime=runtime,
+                  latest_version=latest, reload_required=stale or result.get("reload_required", False))
+    if stale and result["status"]!="updated":
+        if result["status"]=="current":
+            result["status"]="restart_required"
+        result["message"]="运行版本与磁盘安装版本不同，请重启荣大 MCP 并开启新对话。"+result["message"]
+    result["summary"]=(f"磁盘安装版本 {disk or '未知'} · 当前运行版本（{runtime}）{VERSION} · "
+                       f"GitHub 最新正式版 {latest or '未能获取'}。"+result["message"])
+    return result
+
+
+def _update(apply):
+    here=latest=None
     try:
-        here=VERSION if ROOT == DEV_ROOT else installed(ROOT)
+        here=installed(ROOT)
         with httpx.Client(follow_redirects=True,timeout=60) as client:
             info=client.get(LATEST).raise_for_status().json()
             tag=info["tag_name"]
@@ -202,8 +220,8 @@ def update(apply=False):
                 except OSError:
                     result["installation"]={"source":"unknown"}
             return dict(result,status="updated",previous=here,current=latest,available=False,
-                        backup=backup,reload_required=True,message="请重新加载荣大 MCP 并开启新对话")
+                        backup=backup,reload_required=True,message="已更新磁盘文件，请重启荣大 MCP 并开启新对话。")
     except httpx.HTTPError as exc:
         return dict(status="failed",current=here,message="GitHub 更新请求失败，请检查网络和 API 限额。")
     except (KeyError, BadZipFile, OSError, SyntaxError, subprocess.CalledProcessError):
-        return dict(status="failed",message="更新未完成，请检查安装目录、依赖和安装包。")
+        return dict(status="failed",current=here,latest=latest,message="更新未完成，请检查安装目录、依赖和安装包。")

@@ -26,7 +26,7 @@ MCP 自动加【Rongda-MCP】前缀，CLI 自动加【Rongda-CLI】。预检和�
 
 ## 更新 Rongda Agent
 
-检查更新用 MCP 的 update_rongda 或 CLI 的 `update --check`。用户明确要求更新到最新版时，直接调用 update_rongda(apply=true) 或在本安装目录用其 .venv 的 Python 执行 `scripts/rongda.py update`。直接报告本地版本、GitHub 最新正式版及更新结论，不额外查询标签或翻阅本机备份。没有来源记录时不推测版本历史。无需克隆仓库。只更新当前安装，升级成功后请用户重新加载 MCP 并开启新对话；没有新版本时不需重启。不要因检查失败、版本较旧或安装失败自行降级。
+检查更新用 MCP 的 update_rongda 或 CLI 的 `update --check`。用户明确要求更新到最新版时，直接调用 update_rongda(apply=true) 或在本安装目录用其 .venv 的 Python 执行 `scripts/rongda.py update`。分别列出磁盘安装版本、当前运行版本（标明 MCP 或 CLI）、GitHub 最新正式版及更新结论，运行与磁盘不一致时提示重启荣大 MCP 并开启新对话。CLI 只报告当前 CLI 进程，不能据此推断宿主 MCP 的版本。不额外查询标签或翻阅本机备份。没有来源记录时不推测版本历史。无需克隆仓库。只更新当前安装，升级成功后请用户重新加载 MCP 并开启新对话；仅当运行与安装版本一致且无需更新时，才可说明无需重启。不要因检查失败、版本较旧或安装失败自行降级。
 
 ## CLI 使用规则
 
