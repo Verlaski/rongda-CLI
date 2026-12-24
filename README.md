@@ -7,10 +7,11 @@
 **在 Agent 对话里查项目、读底稿、下载历史版本，一次确认，批量上传新文件和修订稿。**
 
 [![下载 Rongda Agent v1.5.9](https://img.shields.io/badge/下载-v1.5.9-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-agent/releases/download/v1.5.9/rongda-agent-1.5.9.zip)
+[![License Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-2563EB?style=for-the-badge)](./LICENSE)
 ![Python 3.11 / 3.12](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Windows 和 macOS](https://img.shields.io/badge/Windows-macOS-087F79?style=for-the-badge)
 
-[对话卡片](#对话卡片) · [快速上手](#快速上手) · [在线更新](#在线更新) · [使用示例](#使用示例) · [版本管理](#版本管理) · [终端安装](#终端安装) · [Agent 指南](./SKILL.md)
+[对话卡片](#对话卡片) · [快速上手](#快速上手) · [在线更新](#在线更新) · [使用示例](#使用示例) · [版本管理](#版本管理) · [终端安装](#终端安装) · [Agent 指南](./SKILL.md) · [开源许可](#开源许可)
 
 <sub>独立开发的第三方工具，非荣大官方出品。一个安装包提供 MCP 交互面板和独立命令行。</sub>
 
@@ -202,3 +203,11 @@ MCP 的预检只保留在当前服务进程内，CLI 按安装路径保存预检
 在原页面点击「刷新二维码」。如果本机登录服务已经关闭，回到 Agent 对话界面重新发送「登录荣大」。
 
 </details>
+
+## 开源许可
+
+Copyright 2026 Verlaski
+
+Rongda Agent 的原创代码和配套文档采用 [Apache License 2.0](./LICENSE)（`Apache-2.0`）。你可以按协议使用、修改和分发，包括商业使用。分发时请随附许可证，保留适用的版权和归属声明，并在修改过的文件中标明改动。
+
+第三方依赖各自适用其原有许可证。本项目独立开发，非荣大官方出品。开源许可不授予荣大智慧云的商标使用权、服务访问权限或项目资料使用权。
