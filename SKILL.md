@@ -1,7 +1,7 @@
 ---
 name: rongda-cli
 metadata:
-  version: "1.5.3"
+  version: "1.5.4"
 description: 用户询问荣大智慧云（融大、rongda-cli）的用法或账号，提供 rongda:// 地址，或要求在荣大查找、读取、下载、上传、整理项目文档及管理版本、锁和提醒时使用。每次上传都必须在对话中另行确认。
 ---
 
@@ -24,7 +24,7 @@ description: 用户询问荣大智慧云（融大、rongda-cli）的用法或账
 2. 返回 `starting` 或 `awaiting_scan` 就结束本轮。不要轮询、重复启动或转发临时地址。二维码过期可在页面刷新，服务关闭后再发起登录。
 3. 用户回复已扫码，执行一次 `whoami --projects`。仅 `logged_in=true` 表示成功。按组织列出项目数、项目名和合计，同名附编号。空组织标“暂无项目”，`projects_complete=false` 时标明失败组织，合计仅含已查到的项目。直接继续此前明确的查询，不自行下载项目。扫码回复不能确认上传。
 
-`whoami` 核实身份，`orgs` 查组织，`projects O` 查指定组织的项目。仅按明确要求执行 `logout` 或 `switch_account`。切换前告知会先注销旧会话，取消扫码也不会恢复。`logged_out` 表示服务端已确认注销，`expired` 表示已失效，`not_logged_in` 表示本机无会话。异常先用 `whoami` 核验，不自动重试注销。
+已知组织、项目和目录编号时直接 `list`，无需重复列项目或展开目录树。`whoami --projects` 可复用 5 分钟内的项目清单，需要最新清单用 `whoami --refresh`。`whoami` 核实身份，`orgs` 查组织，`projects O` 查指定组织的项目。仅按明确要求执行 `logout` 或 `switch_account`。切换前告知会先注销旧会话，取消扫码也不会恢复。`logged_out` 表示服务端已确认注销，`expired` 表示已失效，`not_logged_in` 表示本机无会话。异常先用 `whoami` 核验，不自动重试注销。
 
 ## 定位项目文档
 
@@ -33,7 +33,7 @@ description: 用户询问荣大智慧云（融大、rongda-cli）的用法或账
 | 用户目标 | 命令与取数规则 |
 | --- | --- |
 | 跨目录找文件 | `search O P [名称] [--content 正文词] [--kind 类型] [--parent ID] [--since 日期] [--until 日期] [--editor 修改人] [--count]`。至少一个筛选条件，计数用 `--count`。 |
-| 查看一层或目录树 | `list O P [--parent ID] [--keyword 关键词] [--page 0] [--size 15]` 仅筛当前页，`total` 是筛选前总数。看结构用 `tree O P [--parent ID] [--depth 1]`。 |
+| 查看一层或目录树 | `list O P [--parent ID] [--keyword 关键词] [--page 0] [--size 15] [--detailed]` 默认精简，需完整路径和人员字段时加 `--detailed`。关键词仅筛当前页，`total` 是筛选前总数。看结构用 `tree O P [--parent ID] [--depth 1]`。 |
 | 核对属性、位置 | `stat O P ID`、`locate O P ID`。 |
 | 查独立底稿目录 | `paper O P [--parent 底稿目录ID]`。 |
 | 查操作、备注、分享记录 | `activity O P ID`、`notes O P ID`、`shares O P ID`。查询分享记录不会创建链接。 |
@@ -62,6 +62,7 @@ description: 用户询问荣大智慧云（融大、rongda-cli）的用法或账
 | 目标 | 预检命令 | 影响 |
 | --- | --- | --- |
 | 更新已有文件 | `prepare 地址 本地文件绝对路径` | 扩展名须一致，保留线上文件名并追加版本。 |
+| 同项目多文件 | `upload-many O P @清单绝对路径` 或直接传 JSON 数组 | 可混合新增和更新。一次预检、一次确认，最多 4 个文件并行。 |
 | 首次上传 | `upload O P 本地绝对路径 [--parent ID]` | 新增文件或整棵新目录。部分失败时可能已有条目写入。 |
 | 建目录 | `mkdir O P 名称 [--parent ID]`、`mkdirs O P '["甲","乙"]' [--parent ID]` | 多个同级目录用 JSON 名称数组。 |
 | 改名、移动、复制 | `rename O P ID 新名称`、`move O P ID 目标目录ID`、`copy O P ID 目标目录ID` | 同项目内操作。目录改名或移动须说明子项范围。复制仅限文件或空目录，可能异步完成。 |
@@ -70,6 +71,15 @@ description: 用户询问荣大智慧云（融大、rongda-cli）的用法或账
 | 管理备注 | `note O P ID 文字`、`remove-note O P ID 备注ID` | 仅纯文本，只删除本人备注。 |
 | 管理收藏 | `favorite O P ID`、`unfavorite O P ID` | 加入或取消收藏。 |
 | 管理提醒 | `watch O P ID`、`unwatch O P ID` | 给本人设置荣大提醒。仅关闭本机曾设置的文件提醒，先说明可能影响其他接收人。`reminder` 是文件级标志，不能证明本人收到通知。Agent 不主动推送。 |
+
+同项目多份文件一次交给 `upload-many`，不要逐个调用 `prepare` 或 `upload`。UTF-8 JSON 清单每项都传 `local_file`，新增指定 `target_folder`，修订稿指定 `file_address`。例如：
+
+```json
+[{"local_file":"D:/工作/新增.docx","target_folder":0},
+ {"local_file":"D:/工作/修订.docx","file_address":"rongda://10/2/0/30/demo.docx?version=V2"}]
+```
+
+逐行展示两端路径、大小、版本变化和合计，问一次“确认上传以上全部文件吗？”仅同意部分时取消原批，重建清单。整目录上传先建目录，再并行传文件。按 `results` 逐项核对，不整批重试。跨项目分别预检和确认。
 
 ### 预检后如何确认
 

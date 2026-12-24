@@ -32,7 +32,7 @@ def number(value):
     return n
 
 
-INTRO = """荣大智慧云 · rongda-cli 1.5.3
+INTRO = """荣大智慧云 · rongda-cli 1.5.4
 让 Agent 直接接入荣大智慧云，自动下载项目文档、为云端已有文件上传新版本。新版本替换当前版，保留历史记录。每次上传都要先核对文件，再由你在对话中二次确认。"""
 
 GUIDE = """登录后可以直接这样说：
@@ -42,6 +42,7 @@ GUIDE = """登录后可以直接这样说：
 | 查看所属组织 | 我有哪些组织？ |
 | 查询项目和目录 | 列出某个组织的项目，打开指定项目的根目录。 |
 | 项目搜索 | 查询整个项目中名称或正文包含关键词的文档。 |
+| 批量上传 | 把这几份文件一起预检，整批确认一次后并行上传。 |
 | 新增资料 | 新建目录并首次上传，先展示预检清单。 |
 | 文档动态 | 查询文件属性、操作日志、备注、提醒和回收站。 |
 | 下载文件夹 | 下载整个文件夹及所有子目录，保留原目录结构。 |
@@ -82,7 +83,9 @@ def parser():
     cmds.add_parser("doctor").add_argument("--online",nargs=2,type=number,metavar=("ORG","PROJECT"),help="只读验证指定项目的查询接口")
     for name in ("login","orgs","logout","switch_account","help","start"):
         cmds.add_parser(name)
-    cmds.add_parser("whoami").add_argument("--projects",action="store_true",help="按组织列出全部可见项目")
+    who=cmds.add_parser("whoami")
+    who.add_argument("--refresh",action="store_true",help="跳过项目缓存并列出全部项目")
+    who.add_argument("--projects",action="store_true",help="按组织列出全部可见项目")
     cmds.add_parser("projects").add_argument("org",type=number)
     tree=cmds.add_parser("download-folder",help="递归下载目录，保留子目录结构")
     tree.add_argument("org",type=number)
@@ -93,6 +96,7 @@ def parser():
     ls.add_argument("org",type=number)
     ls.add_argument("project",type=number)
     ls.add_argument("--parent",type=number,default=0)
+    ls.add_argument("--detailed",action="store_true",help="显示完整路径和详细字段")
     ls.add_argument("--keyword",default="")
     for name in ("status","versions","download","read","lock","unlock","prepare"):
         t=cmds.add_parser(name)
@@ -124,9 +128,9 @@ def run(args):
     import auth, control, service, review, accounts
     c=args.cmd
     if c=="whoami":
-        if args.projects:
+        if args.projects or args.refresh:
             import catalog
-            return catalog.overview()
+            return catalog.overview(refresh=args.refresh)
         return accounts.whoami()
     if c=="logout":
         return accounts.logout()
@@ -147,7 +151,7 @@ def run(args):
         from folder_download import download_folder
         return download_folder(args.org,args.project,args.folder,args.dest)
     if c=="list":
-        return service.list_documents(args.org,args.project,args.parent,args.page,args.size,args.keyword)
+        return service.list_documents(args.org,args.project,args.parent,args.page,args.size,args.keyword,args.detailed)
     if c=="decide":
         return review.finish(args.request_id,args.reply,args.decision)
     if not hasattr(args,"address"):
@@ -205,7 +209,7 @@ def main():
         err={"error":type(exc).__name__,"message":message}
         if args.cmd in ("logout","switch_account"):
             err["notice"]="请用 whoami 核实登录状态，不要假定原会话已退出。"
-        if args.cmd in ("lock","unlock","decide"):
+        if args.cmd in ("lock","unlock","decide","decide-action"):
             err["notice"]="不得自动重试。先核对线上状态和历史版本。"
         print(json.dumps(err,ensure_ascii=False))
         return 1

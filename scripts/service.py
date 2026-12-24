@@ -23,15 +23,29 @@ def list_projects(org_id):
     catalog.check(epoch)
     return result
 
-def list_documents(org_id, project_id, parent_id=0, page=0, page_size=100, keyword=''):
+def list_documents(org_id, project_id, parent_id=0, page=0, page_size=15, keyword='', detailed=False):
     """交互目录。根目录为 0，第一页为 0。docType 1 文件夹，0 文件。关键词只筛本页。"""
     check(page >= 0 and 1 <= page_size <= 300, '分页参数错误')
+    epoch = auth.generation()
     a = API(org_id, project_id)
-    items, total = a.listing(parent_id, page, page_size)
-    shown = [r for r in items if keyword.casefold() in r['docName'].casefold()]
-    st = states(a, [r['id'] for r in shown if r['docType'] == 0])
-    data = [dict(summary(r), **{'address': address(a, r), **st[r['id']]} if r['docType'] == 0 else {}) for r in shown]
-    return panel('files', **context(a, parent_id), parent_id=parent_id, total=total, page=page, page_size=page_size, keyword=keyword, next_page=page + 1 if total is not None and (page + 1) * page_size < int(total) else None, items=data)
+    try:
+        items, total = a.listing(parent_id, page, page_size)
+        shown = [r for r in items if keyword.casefold() in r['docName'].casefold()]
+        st = states(a, [r['id'] for r in shown if r['docType'] == 0])
+        data = []
+        for r in shown:
+            row = summary(r) if detailed else pick(r, 'id', 'docName', 'docType', 'docVersionNumber', 'docSize', 'updateTime')
+            if r['docType'] == 0:
+                row.update(st[r['id']] if detailed else pick(st[r['id']], 'state'))
+                row['address'] = address(a, r, compact=not detailed)
+            data.append(row)
+        ctx = context(a, parent_id) if detailed else dict(org_id=org_id, project_id=project_id, folders=[])
+        more = (page + 1) * page_size < int(total) if total is not None else len(items) == page_size
+        result = panel('files', **ctx, parent_id=parent_id, total=total, page=page, page_size=page_size, detailed=detailed, keyword=keyword, next_page=page + 1 if more else None, items=data)
+        catalog.check(epoch)
+        return result
+    finally:
+        a.client.close()
 
 def list_versions(org_id, project_id, parent_id, file_id, page=1, page_size=50):
     """查询文件版本历史，页码从 1 开始。file_id 使用列表 id。"""
@@ -54,7 +68,10 @@ def save_current(a, r, destination):
         if (root / r['docName']).exists():
             root = root / (f"{org_id}-{project_id}-{file_id}-V{r['docVersionNumber']}-" + secrets.token_hex(3))
         destination = str(root)
-    return panel('download', org_id=org_id, project_id=project_id, parent_id=parent_id, file_id=file_id, address=address(a, r), downloaded_version='V' + str(r['docVersionNumber']), observed_head='V' + str(r['docVersionNumber']), **a.download(r, destination))
+    try:
+        return panel('download', org_id=org_id, project_id=project_id, parent_id=parent_id, file_id=file_id, address=address(a, r), downloaded_version='V' + str(r['docVersionNumber']), observed_head='V' + str(r['docVersionNumber']), **a.download(r, destination))
+    finally:
+        a.client.close()
 
 def download_address(file_address, destination=''):
     """下载复制地址指定的文件，版本变化时需刷新。"""

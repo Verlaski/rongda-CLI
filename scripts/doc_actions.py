@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import tempfile
 import time
@@ -34,6 +35,23 @@ def pending(channel, value=None, clear=False):
             _session.update(value)
         else:
             return dict(_session)
+        return
+    # Windows Credential Manager cannot hold long manifests. Keep the encrypted
+    # payload in the CLI review database under a separate slot type.
+    if store.WINDOWS and channel == "cli":
+        import win32crypt
+        folder = store.state_dir()
+        folder.mkdir(parents=True,exist_ok=True)
+        with closing(sqlite3.connect(folder / "review.db",isolation_level=None)) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS operations(slot INTEGER PRIMARY KEY,payload BLOB)")
+            if clear:
+                db.execute("DELETE FROM operations")
+            elif value is not None:
+                blob=win32crypt.CryptProtectData(json.dumps(value).encode(),"Rongda operations",None,None,None,1)
+                db.execute("INSERT OR REPLACE INTO operations VALUES(1,?)",(blob,))
+            else:
+                row=db.execute("SELECT payload FROM operations WHERE slot=1").fetchone()
+                return json.loads(win32crypt.CryptUnprotectData(row[0],None,None,None,1)[1]) if row else {}
         return
     service = store.REVIEW + "/operations/" + channel
     if clear:
@@ -215,30 +233,113 @@ def first_file(api, parent, p, entry):
     return r["id"]
 
 
+WORKERS = 4
+
+
+def run_files(files, execute):
+    """The same manifest order is used for preview and receipts, even on partial failure."""
+    def one(entry):
+        try:
+            return dict(path=entry["path"], **execute(entry))
+        except Exception as exc:
+            return dict(path=entry["path"], status="unverified", message=safe_error(exc))
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        items = list(pool.map(one, files))
+    done = [x for x in items if x["status"] == "verified"]
+    return dict(status="verified" if len(done) == len(items) else "unverified",
+                verified_count=len(done), total=len(items), results=items,
+                message="全部核验通过" if len(done)==len(items) else "部分操作未核实，请逐项回读，禁止整批重试。")
+
+
 def import_tree(api, parent, local, entries):
     directory = Path(local).parent
     mapping = {"": parent}
     created = []
+    files = []
     for e in entries:
         key = e["path"]
-        p = directory / key
-        where = mapping[key.rpartition("/")[0]]
+        if not e["folder"]:
+            files.append(e)
+            continue
         try:
             verify(api)
-            if e["folder"]:
-                ref = create_dir(api, where, p.name)
-                mapping[key] = ref
-            else:
-                ref = first_file(api, where, p, e)
-            created.append(dict(path=key, id=ref))
+            where = mapping[key.rpartition("/")[0]]
+            mapping[key] = create_dir(api, where, (directory / key).name)
+            created.append(dict(path=key, id=mapping[key]))
         except Exception as exc:
-            return dict(
-                status="unverified",
-                created=created,
-                uncertain_path=key,
-                message="停止本批次，请查询目录后再处理，禁止重放。" + safe_error(exc),
-            )
-    return dict(status="verified", created=created)
+            return dict(status="unverified", created=created, uncertain_path=key,
+                        skipped=[x["path"] for x in entries if not x["folder"] or x["path"] not in mapping],
+                        message="建目录中断，尚未传文件，请回读目录。" + safe_error(exc))
+
+    def send(e):
+        verify(api)
+        key = e["path"]
+        where = mapping[key.rpartition("/")[0]]
+        return dict(id=first_file(api, where, directory / key, e), status="verified")
+
+    result = run_files(files, send)
+    created.extend(dict(path=r["path"], id=r["id"]) for r in result["results"] if r["status"]=="verified")
+    return dict(result, created=created)
+
+
+def batch_plan(api, specs, root):
+    from rdapi import upload
+    check(isinstance(specs,list) and specs, "需要非空文件清单")
+    org, pid = int(api.h["orgId"]), int(api.h["projectId"])
+    seen, docs_seen = set(), set()
+
+    def inspect(spec):
+        check(isinstance(spec,dict) and isinstance(spec.get("local_file"),str)
+              and set(spec) in ({"local_file","target_folder"},{"local_file","file_address"}),
+              "每项需要 local_file，另选 target_folder 或 file_address 之一")
+        p = Path(spec["local_file"])
+        check(p.is_file(), "批量清单只接受文件，整目录请用 upload")
+        entry = manifest(spec["local_file"])[0]
+        entry["local_file"] = str(p)
+        if "file_address" in spec:
+            o, project_id, parent, fid, name, ver = control.parse_address(spec["file_address"])
+            check((o,project_id)==(org,pid), "批量上传仅限同一项目")
+            preview = upload(api,parent,fid,name,ver,str(p),False)
+            row = preview["target"]
+            entry.update(file_id=fid,document=row["docId"],from_version=ver,
+                         to_version="V"+str(int(ver[1:])+1),name=name)
+            folders = [f["name"] for f in control.context(api,parent)["folders"]]
+        else:
+            parent = spec["target_folder"]
+            check(type(parent) is int and parent>=0,"新增文件需提供有效目标目录编号")
+            name = p.name
+            folders = destination(api,parent)
+            if parent:
+                permission(api,dict(id=parent),"file_upload")
+            vacant(api,parent,name,0)
+            entry.update(from_version="新增",to_version="V1",name=name)
+        entry.update(parent=parent,path="/".join(root+folders+[name]))
+        return entry
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        entries=list(pool.map(inspect,specs))
+    for item in entries:
+        key=(item["parent"],item["name"].casefold())
+        check(key not in seen and item.get("document") not in docs_seen,"清单目标重复")
+        seen.add(key)
+        if "document" in item:
+            docs_seen.add(item["document"])
+    return entries
+
+
+def submit_batch(api, entries):
+    from rdapi import upload
+    def send(e):
+        verify(api)
+        if "file_id" not in e:
+            return dict(status="verified", id=first_file(api,e["parent"],Path(e["local_file"]),e),version="V1")
+        r=upload(api,e["parent"],e["file_id"],e["name"],e["from_version"],e["local_file"],True,
+                 approved_digest=e["digest"],expected_doc_id=e["document"],expected_generation=api.epoch)
+        return dict(status=r["status"], id=e["file_id"],
+                    version=e["to_version"] if r["status"]=="verified" else None,
+                    message=r.get("message",""))
+    return run_files(entries,send)
 
 
 def safe_error(exc):
@@ -260,14 +361,14 @@ def build(api, args):
     fid, parent = args["entry_id"], args["target_folder"]
     name = args["value"]
     pid = int(api.h["projectId"])
-    check(op in ACTIONS and fid >= 0 and parent >= 0, "操作或编号不正确")
+    check((op in ACTIONS or op=="upload-many") and fid >= 0 and parent >= 0, "操作或编号不正确")
     check(
         op in ("upload", "mkdir", "mkdirs", "copy", "move") or not parent,
         "此操作不能指定目标目录",
     )
     check(
         op in ("upload", "mkdir", "mkdirs", "rename", "note", "remove-note", "revert")
-        or not name,
+        or op=="upload-many" or not name,
         "此操作不接收额外参数",
     )
     org = next(
@@ -290,6 +391,10 @@ def build(api, args):
         target_folder=parent,
         **docs.identity(api),
     )
+    if op == "upload-many":
+        check(not fid and not parent,"每个文件单独指定目标")
+        entries=batch_plan(api,name,root)
+        return dict(plan,entries=entries,bytes=sum(e["size"] for e in entries),total=len(entries))
     if op in ("upload", "mkdir", "mkdirs"):
         check(not fid, "新建时仅传目标目录")
         target = destination(api, parent)
@@ -386,6 +491,9 @@ def decide(request_id, decision, user_reply, channel=CHANNEL):
     )
     check(0 <= time.time() - record["issued"] <= 900, "预检已过期，请重新核对")
     args = record["args"]
+    if args["action"] in ("upload-many","upload"):
+        check(not re.search(r"只传|只上传|只要|除了|排除|跳过|换稿|先传|仅传|仅上传|不包括|等会|等等|\b(only|except|skip)\b",user_reply,re.I),
+              "回复未明确同意整批，需按新范围重新预检")
     with project(record["org"], record["pid"]) as api:
         check(
             api.epoch == record["epoch"] and api.h["crmId"] == record["actor"],
@@ -399,6 +507,8 @@ def decide(request_id, decision, user_reply, channel=CHANNEL):
                 return import_tree(
                     api, args["target_folder"], args["value"], plan["entries"]
                 )
+            if args["action"] == "upload-many":
+                return submit_batch(api,plan["entries"])
             if args["action"] == "mkdir":
                 return dict(
                     status="verified",

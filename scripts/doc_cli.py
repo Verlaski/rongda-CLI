@@ -75,6 +75,9 @@ def register(commands):
             cmd.add_argument(
                 "value", help="本地绝对路径、新名称、备注文字、备注 ID 或历史版本 V1"
             )
+    batch = commands.add_parser("upload-many",help="同项目多文件统一预检，确认一次后并行上传")
+    scope(batch)
+    batch.add_argument("manifest",help="JSON 数组或 @本机清单路径，每项 local_file 加 target_folder 或 file_address")
     cmd = commands.add_parser("readonly")
     cmd.add_argument("address")
     cmd.add_argument("--version", default="")
@@ -143,6 +146,15 @@ def run(a):
             a.size,
             getattr(a, "keyword", ""),
         )
+    if op == "upload-many":
+        import json, review
+        from pathlib import Path
+        review.invalidate()
+        changes.invalidate("cli")
+        value=a.manifest
+        if value.startswith("@"):
+            value=Path(value[1:]).read_text(encoding="utf-8-sig")
+        return changes.prepare(org,pid,op,value=json.loads(value),channel="cli")
     check(op in changes.ACTIONS, "未知命令")
     import review
 

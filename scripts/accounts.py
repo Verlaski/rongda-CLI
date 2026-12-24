@@ -62,10 +62,14 @@ def invalidate():
         control.pending.clear()
     if store.MAC:
         store.delete_secret(store.REVIEW)
+        store.delete_secret(store.REVIEW + "/operations/cli")
         return
     dbfile = store.state_dir()/"review.db"
     if dbfile.is_file():
         with closing(sqlite3.connect(dbfile)) as db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operations'").fetchone():
+                db.execute("DELETE FROM operations")
+                db.commit()
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='review'").fetchone():
                 db.execute("DELETE FROM review")
                 db.commit()

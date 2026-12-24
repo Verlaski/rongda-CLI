@@ -4,9 +4,9 @@
 
 # 荣大 CLI
 
-**在 Agent 对话里查项目、读底稿、下载历史版本，确认后再上传修订稿。**
+**在 Agent 对话里查项目、读底稿、下载历史版本，一次确认，批量上传新文件和修订稿。**
 
-[![下载荣大 CLI v1.5.3](https://img.shields.io/badge/下载CLI-v1.5.3-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.3/rongda-cli-1.5.3.zip)
+[![下载荣大 CLI v1.5.4](https://img.shields.io/badge/下载CLI-v1.5.4-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.4/rongda-cli-1.5.4.zip)
 ![Python 3.11 / 3.12](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Windows 和 macOS](https://img.shields.io/badge/Windows-macOS-087F79?style=for-the-badge)
 
@@ -18,7 +18,7 @@
 
 ## 快速上手
 
-**1. 安装**　[下载荣大 CLI（ZIP）](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.3/rongda-cli-1.5.3.zip)，解压到本机。按[终端安装](#终端安装)配置依赖，或将解压后的目录添加到支持本地脚本的 Agent 技能目录。
+**1. 安装**　[下载荣大 CLI（ZIP）](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.4/rongda-cli-1.5.4.zip)，解压到本机。按[终端安装](#终端安装)配置依赖，或将解压后的目录添加到支持本地脚本的 Agent 技能目录。
 
 **2. 登录**　在 Agent 对话里发送 **「登录荣大」**。默认浏览器会打开本机登录页，用荣大智慧云 App 扫码并在手机上确认。
 
@@ -42,6 +42,7 @@
 | **查版本** | 列出这份文件最近三版的提交人、时间和大小。 |
 | **全文检索** | 在整个项目的正文里搜索“重大重组”，列出命中文件的完整路径。 |
 | **下载目录** | 把研发费用核查文件夹下载到本机，保留子目录。 |
+| **批量上传** | 把新增的《发票清单.xlsx》和修订的《采购说明.docx》一起预检，等我确认后再上传。 |
 | **首次上传** | 把本地资料目录上传到指定项目，先展示新增清单。 |
 | **下载旧稿** | 把 V2 和最新版都下载到本机，保留两份。 |
 | **查占用** | 这份文件现在是谁在编辑？ |
@@ -66,6 +67,7 @@
 >
 > **Agent**　已核验云端版本为 **V4**，原文件名保留，V3 仍可下载。
 
+- **批量上传**时，同一项目的新文件和修订稿可列在一张清单里。核对后回复“全部上传”，最多 4 个文件同时传输。若只想上传其中几份，请先取消并重新预检。部分失败时逐项核对，已成功的文件会保留。
 - **提交前**再次检查账号、路径、本地内容、云端版本和锁状态。确认语义由 Agent 判断，回复“取消”即可作废本次预检。
 - **锁定时**停止上传。手动锁不会打开 Office，只能解除本人设置的手动锁。编辑占用不能通过手动解锁解除。
 - **首次上传**支持文件和目录。同名时停止。已存在的文件仍通过追加版本更新。历史还原会保留版本记录。
@@ -106,10 +108,11 @@ python3.12 -m venv .venv
 | --- | --- |
 | `doctor` · `start` | 检查依赖、查看登录状态和使用引导 |
 | `whoami` · `whoami --projects` | 核验身份和组织，加参数后同时列出项目 |
-| `projects <组织ID>` · `list <组织ID> <项目ID>` | 逐级查看项目和目录 |
+| `projects <组织ID>` · `list <组织ID> <项目ID>` | 目录默认每页 15 项，加 `--detailed` 查看完整字段 |
 | `versions <地址>` · `download <地址> --version V2` | 查看版本记录、下载指定版本 |
 | `search <组织ID> <项目ID> --content 关键词` | 跨目录搜索正文 |
 | `download-folder <组织ID> <项目ID> <目录ID>` | 下载当前文件夹及子目录 |
+| `upload-many <组织ID> <项目ID> @清单路径` | 预检混合上传清单，确认时用 `decide-action` |
 | `doctor --online <组织ID> <项目ID>` | 只读检查在线查询能力 |
 | `logout` · `switch_account` | 退出登录、切换账号 |
 
@@ -120,7 +123,7 @@ python3.12 -m venv .venv
 <details>
 <summary><b>登录后会读取我的项目文件吗？</b></summary>
 
-登录后只预取组织和项目清单，最多同时查询 5 个组织。清单在本机暂存，5 分钟内可复用一次，读取、退出或换号时清理。查询失败的组织会单独标明。查看文档内容需另行发出指令。
+登录后只预取组织和项目清单，最多同时查询 5 个组织。清单在本机暂存，5 分钟内可重复使用完整清单，退出或换号时清理。需要最新清单时运行 `whoami --refresh`。查询失败的组织会单独标明。查看文档内容需另行发出指令。
 
 </details>
 

@@ -213,26 +213,27 @@ def tree(org, pid, parent=0, depth=1):
     with project(org, pid) as api:
         if parent:
             node(api, parent, True)
-        queue, seen, result = [(parent, 1)], {parent}, []
-        for fid, level in queue:
+        from concurrent.futures import ThreadPoolExecutor
+        def children(fid):
             verify(api)
-            batch, _ = listing(
-                api, BASE + "queryDir", dict(projectId=pid, parentId=fid)
-            )
-            for r in batch:
-                check(
-                    int(r["projectId"]) == pid
-                    and int(r["parentId"]) == fid
-                    and r["id"] not in seen
-                    and r["docType"] in (1, 2),
-                    "目录重复或归属异常",
-                )
-                seen.add(r["id"])
-                result.append(
-                    dict(**pick(r, "id", "parentId", "docName"), level=level, docType=1)
-                )
-                if level < depth and r["docType"] == 1:
-                    queue.append((r["id"], level + 1))
+            return listing(api, BASE + "queryDir", dict(projectId=pid, parentId=fid))[0]
+
+        frontier, seen, result = [parent], {parent}, []
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            for level in range(1, depth + 1):
+                following = []
+                for fid, batch in zip(frontier, pool.map(children, frontier)):
+                    for r in batch:
+                        check(int(r["projectId"]) == pid and int(r["parentId"]) == fid
+                              and r["id"] not in seen and r["docType"] in (1, 2),
+                              "目录重复或归属异常")
+                        seen.add(r["id"])
+                        result.append(dict(**pick(r, "id", "parentId", "docName"), level=level, docType=1))
+                        if r["docType"] == 1:
+                            following.append(r["id"])
+                if not following:
+                    break
+                frontier = following
         return dict(
             **identity(api),
             parent_id=parent,

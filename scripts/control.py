@@ -6,8 +6,11 @@ import auth
 from rdapi import API,check,pick,version,summary,upload
 from urllib.parse import quote,unquote
 
-def address(a,r):
-    return 'rongda://{orgId}/{projectId}/'.format(**a.h)+f"{r['parentId']}/{r['id']}/"+quote(r['docName'],safe='')+'?version='+version(r)
+def address(a,r,compact=False):
+    name=r['docName']
+    # Keep Chinese letters readable; always escape delimiters, percent and whitespace.
+    encoded=''.join(c if c.isalnum() else quote(c,safe='') for c in name) if compact else quote(name,safe='')
+    return 'rongda://{orgId}/{projectId}/'.format(**a.h)+f"{r['parentId']}/{r['id']}/"+encoded+'?version='+version(r)
 
 def parse_address(url):
     m=re.fullmatch(r'rongda://(\d+)/(\d+)/(\d+)/(\d+)/([^/?#]+)\?version=(V\d+)',url.strip())

@@ -1,3 +1,4 @@
+from functools import lru_cache
 import platform_store as store
 from pathlib import Path
 import httpx,auth,logging,hashlib,os,tempfile
@@ -16,9 +17,15 @@ def rows(data):
 def pick(obj,*names):
     return {k:obj[k] for k in names if k in obj}
 def version(r):return 'V'+str(r['docVersionNumber']).lstrip('V')
+@lru_cache(maxsize=1)
+def tls_context():
+    # Reuse only the trust configuration. Each account keeps its own client and cookies.
+    return httpx.create_ssl_context()
+
+
 class API:
     def __init__(self,org=0,project=0):
-        self.client=httpx.Client(timeout=30)
+        self.client=httpx.Client(timeout=30, verify=tls_context())
         s=auth.load()
         self.h={k:str(v or 0) for k,v in s.items()}
         self.h.update(v='653',loginType='web',projectId=str(project),Origin=auth.BASE,Referer=auth.BASE+'/')

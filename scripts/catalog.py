@@ -93,8 +93,10 @@ def take(state, generation):
             check(generation)
             path = cache_path()
             key, when, groups = json.loads(path.read_text(encoding='utf8'))
-            path.unlink()
+            # Keep a successful, account-scoped snapshot until its original expiry.
             if key == identity(state, generation) and 0 <= time.time()-when < 300:
+                if None in groups:
+                    path.unlink(missing_ok=True)
                 if len(groups) == len(state['organizations']):
                     return groups
     except (OSError, ValueError, TypeError):
@@ -110,8 +112,21 @@ def overview(*, refresh=False):
     check(generation)
     orgs = state['organizations']
     groups = take(state, generation)
-    if refresh or groups is None:
+    cached = not refresh and groups is not None
+    if not cached:
         groups = collect(orgs, generation)
+        with auth.session_lock():
+            check(generation)
+            try:
+                path = cache_path()
+                if None not in groups:
+                    path.parent.mkdir(parents=True,exist_ok=True)
+                    path.write_text(json.dumps([identity(state, generation), time.time(), groups]), encoding='utf8')
+                else:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
+    state['projects_cached'] = cached
     check(generation)
     for org, items in zip(orgs, groups):
         org.update(projects=items, project_count=len(items) if items is not None else None)
