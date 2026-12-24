@@ -19,7 +19,7 @@ LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 MODULE_DIR = Path(__file__).resolve().parent
 DEV_ROOT = MODULE_DIR if MODULE_DIR.name != "scripts" else None
 ROOT = DEV_ROOT or MODULE_DIR.parent
-VERSION = "1.5.8"
+VERSION = "1.5.9"
 
 
 def version(text):
@@ -79,17 +79,33 @@ def unpack(data, digest, stage, latest):
         raise ValueError("安装包不完整或版本不匹配")
 
 
+def _self_check(py, scripts, label, *args):
+    seconds = int(os.environ.get("RONGDA_CHECK_TIMEOUT", "30"))
+    if seconds < 0:
+        raise ValueError("RONGDA_CHECK_TIMEOUT 需为非负整数，0 表示不限时")
+    # MCP owns stdin. On Windows, even initializing Python on a duplicated
+    # pipe can wait for the next message. Keep child output off JSON-RPC too.
+    try:
+        with tempfile.TemporaryFile() as output:
+            subprocess.run([str(py), "-B", "-X", "utf8", *args], cwd=scripts,
+                           stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL,
+                           check=True, timeout=seconds or None)
+            output.seek(0)
+            return output.read()
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"{label}自检超过 {seconds} 秒，已停止本次更新。") from exc
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"{label}自检失败，已停止本次更新。") from exc
+
+
 def validate(stage, py):
     scripts=stage/"scripts"
     for file in scripts.glob("*.py"):
         compile(file.read_bytes(),str(file),"exec")
-    result=subprocess.run([str(py),"-B","-X","utf8","rongda.py","doctor"],cwd=scripts,
-                          capture_output=True,check=True)
-    if not json.loads(result.stdout)["ready"]:
+    result=_self_check(py, scripts, "CLI", "rongda.py", "doctor")
+    if not json.loads(result)["ready"]:
         raise RuntimeError("新版 CLI 环境自检未通过")
-    subprocess.run([str(py),"-B","-X","utf8","-c",
-                    "import server; assert server.app and server.html()"],
-                   cwd=scripts,capture_output=True,check=True)
+    _self_check(py, scripts, "MCP", "-c", "import server; assert server.app and server.html()")
 
 
 def deploy(root, stage, py):
@@ -97,8 +113,8 @@ def deploy(root, stage, py):
     if (root/"scripts").is_symlink() or (root/"scripts").resolve().parent != root:
         raise ValueError("安装目录含重定向，请改用安装器")
     if (root/"requirements.txt").read_bytes()!= (stage/"requirements.txt").read_bytes():
-        subprocess.run([str(py),"-m","pip","install","--disable-pip-version-check",
-                        "-r",str(stage/"requirements.txt")],capture_output=True,check=True)
+        subprocess.run([str(py),"-m","pip","install","--disable-pip-version-check","--no-input",
+                        "-r",str(stage/"requirements.txt")],stdin=subprocess.DEVNULL,capture_output=True,check=True)
     validate(stage,py)
     backup=Path(tempfile.mkdtemp(prefix=".rongda-previous-",dir=root))
     changed=[]

@@ -1,7 +1,7 @@
 ---
 name: rongda-cli
 metadata:
-  version: "1.5.8"
+  version: "1.5.9"
 description: 用户询问荣大智慧云（融大、rongda-cli）的用法或账号，提供 rongda:// 地址，或要求在荣大查找、读取、下载、上传、整理项目文档及管理版本、锁和提醒时使用。每次上传都必须在对话中另行确认。
 ---
 
