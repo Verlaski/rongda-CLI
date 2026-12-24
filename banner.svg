@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="280" viewBox="0 0 1120 280" role="img" aria-labelledby="title">
-<title id="title">Rongda MCP + CLI · Project documents and version history</title>
+<title id="title">Rongda Agent · Project documents and version history</title>
 <defs>
   <linearGradient id="bg" x2="1" y2=".35"><stop stop-color="#0a1938"/><stop offset="1" stop-color="#103f87"/></linearGradient>
   <linearGradient id="blue" x2=".7" y2="1"><stop stop-color="#52ccff"/><stop offset="1" stop-color="#1954ea"/></linearGradient>
@@ -18,8 +18,8 @@
   <g transform="translate(62 55)">
     <rect width="66" height="66" rx="18" fill="url(#blue)"/>
     <path d="M26 44H21a9 9 0 0 1-2-17.8 14 14 0 0 1 27.6-2 10 10 0 0 1-1 19.8H40M33 50V31m-7 7 7-7 7 7" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <text x="88" y="53" font-size="52" font-weight="700" letter-spacing="-2" fill="white">Rongda <tspan fill="#73dfff">MCP + CLI</tspan></text>
-    <text y="116" font-size="25" fill="#d2e5ff">Project documents for AI agents</text>
+    <text x="88" y="53" font-size="68" font-weight="700" letter-spacing="-2" fill="white">Rongda <tspan fill="#73dfff">Agent</tspan></text>
+    <text y="116" font-size="25" fill="#d2e5ff">MCP + CLI for project documents</text>
     <text y="165" font-size="17" font-family="Consolas,monospace" fill="#92bdf8"><tspan fill="#67efd0">❯ </tspan>rongda.py whoami --projects</text>
   </g>
   <use href="#file" transform="translate(733 77) rotate(-13 60 76)" fill="#5795f0"/>

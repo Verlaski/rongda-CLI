@@ -2,23 +2,64 @@
 
 <img src="./banner.svg" width="100%" alt="Rongda · MCP + CLI">
 
-# Rongda · 荣大智慧云 MCP 与 CLI
+# Rongda Agent · 荣大智慧云 MCP 与 CLI
 
 **在 Agent 对话里查项目、读底稿、下载历史版本，一次确认，批量上传新文件和修订稿。**
 
-[![下载 Rongda v1.5.6](https://img.shields.io/badge/下载-v1.5.6-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.6/rongda-1.5.6.zip)
+[![下载 Rongda Agent v1.5.6](https://img.shields.io/badge/下载-v1.5.6-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-agent/releases/download/v1.5.6/rongda-agent-1.5.6.zip)
 ![Python 3.11 / 3.12](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Windows 和 macOS](https://img.shields.io/badge/Windows-macOS-087F79?style=for-the-badge)
 
-[快速上手](#快速上手) · [使用示例](#使用示例) · [版本管理](#版本管理) · [终端安装](#终端安装) · [Agent 指南](./SKILL.md)
+[对话卡片](#对话卡片) · [快速上手](#快速上手) · [使用示例](#使用示例) · [版本管理](#版本管理) · [终端安装](#终端安装) · [Agent 指南](./SKILL.md)
 
 <sub>独立开发的第三方工具，非荣大官方出品。一个安装包提供 MCP 交互面板和独立命令行。</sub>
 
 </div>
 
+## 对话卡片
+
+在支持 MCP Apps 的 Agent 里，直接在对话中选项目、找文件、查版本。以下是用真实面板和**虚构数据**离线渲染的示例。试用时请把项目名和文件名换成自己的。
+
+### 打开项目目录
+
+> 打开远帆科技 IPO 项目的「二轮问询回复」目录，看看哪些文件正在被占用。
+
+![项目文件列表，选中文档后可以下载、查看历史版本或查询锁定状态](./docs/images/files.png)
+
+点击文件夹进入下一级，选中文件可复制地址、下载或查看版本。右上角的筛选框只搜索当前页。
+
+<details>
+<summary><b>查看全部项目</b> · 按组织分组，搜索项目名称</summary>
+
+> 列出我能访问的全部项目，按组织分组展示。
+
+![按组织浏览和筛选项目的 MCP App 卡片](./docs/images/projects.png)
+
+</details>
+
+<details>
+<summary><b>追溯版本</b> · 查看修改人、操作日志和时间</summary>
+
+> 查一下《二轮问询回复.docx》最近三版分别是谁提交的，展示操作日志。
+
+![文件历史版本卡片，显示 V8、V7 和 V6 的操作日志及下载入口](./docs/images/versions.png)
+
+</details>
+
+<details>
+<summary><b>上传前核对</b> · 检查两端路径、版本变化和修订说明</summary>
+
+> 用本地《二轮问询回复_修订稿.docx》更新云端《二轮问询回复.docx》，修订说明写“补充主要客户访谈结论”。先给我看预检，等我确认。
+
+![上传预检卡片，显示当前 V8、预计 V9、两端路径、操作日志和实时锁状态，尚未上传](./docs/images/preview.png)
+
+预检不会上传。核对后在下一条消息中回复“可以，传吧”或“取消”。
+
+</details>
+
 ## 快速上手
 
-**1. 安装**　[下载 Rongda v1.5.6（ZIP）](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.6/rongda-1.5.6.zip)，解压后按[终端安装](#终端安装)运行一次安装器，然后重新加载 Agent。
+**1. 安装**　[下载 Rongda Agent v1.5.6（ZIP）](https://github.com/Verlaski/rongda-agent/releases/download/v1.5.6/rongda-agent-1.5.6.zip)，解压后按[终端安装](#终端安装)运行一次安装器，然后重新加载 Agent。
 
 **2. 登录**　在对话里发送 **「登录荣大」**。已登录可直接使用。支持 MCP Apps 的宿主可在面板内扫码，CLI 使用本机浏览器页面。用荣大智慧云 App 扫码并在手机上确认。
 
@@ -39,8 +80,6 @@
 </details>
 
 ## 使用示例
-
-以下示例使用虚构的项目和文件名。把它们换成自己的项目和文件即可。
 
 | 想做什么 | 直接对 Agent 说 |
 | :--- | :--- |
