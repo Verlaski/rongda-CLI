@@ -94,6 +94,9 @@ def main():
     scripts=dest/"scripts"
     subprocess.run([str(py),"-B","-X","utf8",str(scripts/"rongda.py"),"doctor"],check=True)
     subprocess.run([str(py),"-B","-X","utf8","-c","import server; assert server.app"],cwd=scripts,check=True)
+    subprocess.run([str(py),"-B","-X","utf8","-c",
+                    "import updater; updater.record_install(updater.ROOT,'installer',updater.installed(updater.ROOT))"],
+                   cwd=scripts,check=True)
     print("安装目录",dest)
     register(args,dict(command=str(py),args=["-B","-X","utf8",str(scripts/"server.py")]))
     print("重新加载宿主后，优先使用 rongda MCP。CLI 仍可独立调用。")

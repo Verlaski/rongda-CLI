@@ -76,8 +76,8 @@ function historyOf(d,id,page=1){go('list_versions',{...base(d),parent_id:d.paren
 function sz(n){return n==null?'—':n<1024?n+' B':n<1048576?(n/1024).toFixed(2)+' KB':(n/1048576).toFixed(2)+' MB'}
 function path(d){
  let nav=el('nav');nav.append(btn('组织',orgs))
- if(d.org_id)nav.append(' / ',btn(orgNames[d.org_id]||d.org||'项目列表',()=>projects(d.org_id)))
- if(d.project_id)nav.append(' / ',btn(d.project||'项目文档',()=>folder(d)))
+ if(d.org_id)nav.append(' / ',btn(orgNames[d.org_id]||d.org||'组织 #'+d.org_id,()=>projects(d.org_id)))
+ if(d.project_id)nav.append(' / ',btn(d.project||'项目 #'+d.project_id,()=>folder(d)))
  for(let f of Array.isArray(d.folders)?d.folders:[])nav.append(' / ',btn(f.name,()=>folder(d,f.id)))
  box.append(nav)
 }
@@ -93,7 +93,7 @@ function actions(parent,d,r,addr){
 }
 function files(d){
  const bar=el('div',null,'line'),input=el('input');input.placeholder='筛选本页文件';input.type='search'
- bar.append(el('h2',d.folders.at(-1)?.name||d.project||(d.parent_id?'目录 #'+d.parent_id:'项目文档')),el('small',d.total+' 项'),spacer(),input,btn('刷新',()=>folder(d,d.parent_id,d.page)))
+ bar.append(el('h2',d.folders.at(-1)?.name||(d.parent_id?'目录 #'+d.parent_id:d.project||'项目 #'+d.project_id)),el('small',d.total+' 项'),spacer(),input,btn('刷新',()=>folder(d,d.parent_id,d.page)))
  const list=el('div',null,'scroll'),detail=el('div');detail.id='detail'
  let head=el('div',null,'head row')
  for(let [k,t] of Object.entries({name:'文件名',ver:'版本',status:'状态',date:'修改时间',size:'大小'}))head.append(el('span',t,k))
@@ -259,10 +259,30 @@ async function qr(){
  const id=++qrRev;rev++;document.body.classList.remove('busy');box.replaceChildren();foot.replaceChildren();alertBox.textContent=''
  let area=el('section'),img=el('img'),msg=el('p','正在生成二维码…');area.id='qr';area.append(el('h2','使用荣大智慧云 App 扫码'),img,msg);box.append(area)
  foot.append(btn('返回组织',orgs),spacer(),btn('刷新二维码',qr))
- try{let q=await request('qr_session');if(qrRev!==id)return;img.src=q.image;msg.textContent='登录后会话保存在本机系统凭据库'
- while(qrRev===id){await new Promise(r=>setTimeout(r,1800));if(id!==qrRev)return
- let v=await request('qr_session',{ticket:q.ticket});if(id!==qrRev)return
- if(v.status===2){img.remove();area.querySelector('h2').textContent='登录成功';msg.textContent='正在获取全部项目…';foot.replaceChildren();return go('list_all_projects')}if(v.status===1)msg.textContent='请在手机上确认';if(v.status===3){msg.textContent='二维码已过期，请刷新';img.remove();return}}}catch(e){error(e)}
+ function success(){
+  current={view:'account',logged_in:true};logged(true)
+  img.remove();area.querySelector('h2').textContent='登录成功'
+  msg.textContent='请回到对话回复“已登录”，即可查看全部项目。'
+  foot.replaceChildren(btn('查看全部项目',()=>go('list_all_projects'),'primary'))
+ }
+ try{
+  const q=await request('qr_session')
+  if(qrRev!==id)return
+  if(q.status===2)return success()
+  if(!q.image||!q.ticket)throw Error('未收到二维码，请刷新')
+  img.src=q.image;msg.textContent='登录后会话保存在本机系统凭据库'
+  while(qrRev===id){
+   await new Promise(r=>setTimeout(r,1800));if(id!==qrRev)return
+   const v=await request('qr_session',{ticket:q.ticket});if(id!==qrRev)return
+   if(v.status===2)return success()
+   if(v.status===1)msg.textContent='请在手机上确认'
+   if(v.status===3){msg.textContent='二维码已过期，请刷新';img.remove();return}
+  }
+ }catch(e){
+  if(qrRev!==id)return
+  if(String(e.message).includes('已登录，换账号'))return success()
+  img.remove();msg.textContent='扫码暂不可用，请刷新二维码或核实账号。';error(e)
+ }
 }
 $('auth').onclick=()=>go('whoami')
 $('sign').onclick=()=>current?.logged_in?accountAction('switch_account'):go('login')

@@ -32,7 +32,7 @@ def number(value):
     return n
 
 
-INTRO = """荣大智慧云 · rongda-cli 1.5.6
+INTRO = """荣大智慧云 · rongda-cli 1.5.8
 让 Agent 直接接入荣大智慧云，自动下载项目文档、为云端已有文件上传新版本。新版本替换当前版，保留历史记录。每次上传都要先核对文件，再由你在对话中二次确认。"""
 
 GUIDE = """登录后可以直接这样说：
@@ -82,6 +82,9 @@ def welcome():
 def parser():
     root=argparse.ArgumentParser(description=GUIDE,formatter_class=argparse.RawDescriptionHelpFormatter)
     cmds=root.add_subparsers(dest="cmd",required=True)
+    if Path(__file__).with_name("updater.py").is_file():
+        update=cmds.add_parser("update",help="从 GitHub 正式版更新当前安装")
+        update.add_argument("--check",action="store_true",help="仅检查，不安装")
     cmds.add_parser("doctor").add_argument("--online",nargs=2,type=number,metavar=("ORG","PROJECT"),help="只读验证指定项目的查询接口")
     for name in ("login","orgs","logout","switch_account","help","start"):
         cmds.add_parser(name)
@@ -135,6 +138,9 @@ def parser():
 def run(args):
     import auth, control, service, review, accounts
     c=args.cmd
+    if c=="update":
+        import updater
+        return updater.update(apply=not args.check)
     if c=="whoami":
         if args.migrate_from:
             auth.migrate(args.migrate_from)
@@ -210,7 +216,7 @@ def main():
         else:
             data=run(args)
         print(json.dumps(data,ensure_ascii=False,separators=(",",":")))
-        return 0
+        return 1 if data.get("status")=="failed" else 0
     except Exception as exc:
         if isinstance(exc,ModuleNotFoundError):
             message="缺少模块 "+str(exc.name)+"，请运行 doctor 并按 SKILL.md 检查依赖"

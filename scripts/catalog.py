@@ -81,7 +81,7 @@ def prefetch(generation):
             check(generation)
             path = cache_path()
             with path.open('w', encoding='utf8') as f:
-                json.dump([identity(state, generation), time.time(), groups], f)
+                json.dump([identity(state, generation), time.time(), groups, [o.get('orgName') for o in state['organizations']]], f)
     except Exception:
         # QR login is already successful. The foreground call can fetch live.
         return
@@ -92,7 +92,7 @@ def take(state, generation):
         with auth.session_lock():
             check(generation)
             path = cache_path()
-            key, when, groups = json.loads(path.read_text(encoding='utf8'))
+            key, when, groups = json.loads(path.read_text(encoding='utf8'))[:3]
             # Keep a successful, account-scoped snapshot until its original expiry.
             if key == identity(state, generation) and 0 <= time.time()-when < 300:
                 if None in groups:
@@ -121,7 +121,7 @@ def overview(*, refresh=False):
                 path = cache_path()
                 if None not in groups:
                     path.parent.mkdir(parents=True,exist_ok=True)
-                    path.write_text(json.dumps([identity(state, generation), time.time(), groups]), encoding='utf8')
+                    path.write_text(json.dumps([identity(state, generation), time.time(), groups, [o.get('orgName') for o in state['organizations']]]), encoding='utf8')
                 else:
                     path.unlink(missing_ok=True)
             except OSError:
@@ -134,3 +134,33 @@ def overview(*, refresh=False):
     state.update(project_total=sum(len(items or []) for items in groups),
                  projects_complete=not failed, failed_org_ids=failed)
     return state
+
+
+def labels(api, generation):
+    # Match the account, organization AND project. Project numbers are not global.
+    org, pid = api.h['orgId'], api.h['projectId']
+    names = {}
+    try:
+        with auth.session_lock():
+            check(generation)
+            snapshot = json.loads(cache_path().read_text(encoding='utf8'))
+        (epoch, user, ids), when, groups = snapshot[:3]
+        if (epoch == generation and str(user)==api.h['crmId']
+                and 0 <= time.time()-when < 300 and org in ids):
+            i=ids.index(org)
+            names['project']=next((p['name'] for p in groups[i] or [] if str(p['id'])==pid),None)
+            if len(snapshot)>3:
+                names['org']=snapshot[3][i]
+    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+        pass
+    for key, load, ident, field in (
+        ('org',lambda: api.post(accounts.ORG_PATH),org,'orgName'),
+        ('project',api.projects,pid,'name'),
+    ):
+        if not names.get(key):
+            try:
+                names[key]=next((r[field] for r in load() if str(r['id'])==ident),None)
+            except (ValueError,RuntimeError,KeyError,TypeError):
+                pass
+    check(generation)
+    return {k:v for k,v in names.items() if v}

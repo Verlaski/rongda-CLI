@@ -6,11 +6,11 @@
 
 **在 Agent 对话里查项目、读底稿、下载历史版本，一次确认，批量上传新文件和修订稿。**
 
-[![下载 Rongda Agent v1.5.6](https://img.shields.io/badge/下载-v1.5.6-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-agent/releases/download/v1.5.6/rongda-agent-1.5.6.zip)
+[![下载 Rongda Agent v1.5.8](https://img.shields.io/badge/下载-v1.5.8-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-agent/releases/download/v1.5.8/rongda-agent-1.5.8.zip)
 ![Python 3.11 / 3.12](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Windows 和 macOS](https://img.shields.io/badge/Windows-macOS-087F79?style=for-the-badge)
 
-[对话卡片](#对话卡片) · [快速上手](#快速上手) · [使用示例](#使用示例) · [版本管理](#版本管理) · [终端安装](#终端安装) · [Agent 指南](./SKILL.md)
+[对话卡片](#对话卡片) · [快速上手](#快速上手) · [在线更新](#在线更新) · [使用示例](#使用示例) · [版本管理](#版本管理) · [终端安装](#终端安装) · [Agent 指南](./SKILL.md)
 
 <sub>独立开发的第三方工具，非荣大官方出品。一个安装包提供 MCP 交互面板和独立命令行。</sub>
 
@@ -59,7 +59,7 @@
 
 ## 快速上手
 
-**1. 安装**　[下载 Rongda Agent v1.5.6（ZIP）](https://github.com/Verlaski/rongda-agent/releases/download/v1.5.6/rongda-agent-1.5.6.zip)，解压后按[终端安装](#终端安装)运行一次安装器，然后重新加载 Agent。
+**1. 安装**　[下载 Rongda Agent v1.5.8（ZIP）](https://github.com/Verlaski/rongda-agent/releases/download/v1.5.8/rongda-agent-1.5.8.zip)，解压后按[终端安装](#终端安装)运行一次安装器，然后重新加载 Agent。
 
 **2. 登录**　在对话里发送 **「登录荣大」**。已登录可直接使用。支持 MCP Apps 的宿主可在面板内扫码，CLI 使用本机浏览器页面。用荣大智慧云 App 扫码并在手机上确认。
 
@@ -78,6 +78,14 @@
 <img src="./preview.png" width="100%" alt="本机扫码登录页，中央为示例二维码，底部标明凭据保存位置和第三方身份">
 
 </details>
+
+## 在线更新
+
+对 Agent 说 **“检查荣大 Agent 有没有新版本”**。需要升级时再说 **“把荣大 Agent 更新到最新正式版”**。也可用本安装目录的虚拟环境运行 `scripts/rongda.py update --check` 或 `scripts/rongda.py update`。
+
+- v1.5.6 及更早版本请先下载本页完整包，运行安装器一次。已具备更新入口的独立安装可以直接升级。源码仓库仍使用 Git 更新。
+- 只获取 GitHub 最新正式版，验证完整包 SHA-256 和版本号后更新。保留宿主配置、登录和原文件备份。升级完成后重载 MCP 并开启新对话。
+- 本地版本领先时不会自动降级。新版安装器和更新器会在本机记录安装方式和时间。旧版未记录的来源保持未知。
 
 ## 使用示例
 
@@ -175,7 +183,7 @@ sh install.sh
 <details>
 <summary><b>登录凭据保存在哪里？</b></summary>
 
-扫码页只监听本机回环地址。凭据保存在 Windows 凭据管理器或 macOS 登录钥匙串中。从 v1.5.6 开始，同一系统用户使用 `Rongda/web` 共享登录。首次使用自动迁移可识别的旧登录，旧记录保留用于回退。若旧 MCP 和 CLI 登录的账号不同，先选定来源，再执行 `whoami --migrate-from mcp` 或 `whoami --migrate-from cli`。请同时升级并重启各入口，旧预检需重做。新版退出时会请求服务端注销，清理共享登录，不会自动重新导入旧记录。
+扫码页只监听本机回环地址。凭据保存在 Windows 凭据管理器或 macOS 登录钥匙串中。从 v1.5.8 开始，同一系统用户使用 `Rongda/web` 共享登录。首次使用自动迁移可识别的旧登录，旧记录保留用于回退。若旧 MCP 和 CLI 登录的账号不同，先选定来源，再执行 `whoami --migrate-from mcp` 或 `whoami --migrate-from cli`。请同时升级并重启各入口，旧预检需重做。新版退出时会请求服务端注销，清理共享登录，不会自动重新导入旧记录。
 
 MCP 的预检只保留在当前服务进程内，CLI 按安装路径保存预检。多个宿主共用同一 CLI 安装时，可为各宿主分别设置不同且稳定的 `RONGDA_REVIEW_SCOPE`。
 

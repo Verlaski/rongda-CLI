@@ -42,7 +42,7 @@ def list_documents(org_id, project_id, parent_id=0, page=0, page_size=15, keywor
                 row.update(st[r['id']] if detailed else pick(st[r['id']],'state'))
                 row['address']=address(a,r,compact=not detailed)
             data.append(row)
-        ctx=context(a,parent_id) if detailed else dict(org_id=org_id,project_id=project_id,folders=[])
+        ctx=context(a,parent_id) if detailed else dict(org_id=org_id,project_id=project_id,folders=[],**catalog.labels(a,epoch))
         more=(page+1)*page_size<int(total) if total is not None else len(items)==page_size
         result=panel('files',**ctx,parent_id=parent_id,total=total,page=page,page_size=page_size,
             detailed=detailed,keyword=keyword,next_page=page+1 if more else None,items=data)
