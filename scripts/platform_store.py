@@ -1,5 +1,5 @@
-"""Local OS adapters for Rongda CLI."""
-import json
+"""Local OS adapters shared by the MCP server and CLI."""
+import json, hashlib, threading
 import os
 import sys
 from contextlib import contextmanager
@@ -7,16 +7,32 @@ from pathlib import Path
 
 MAC = sys.platform == 'darwin'
 WINDOWS = sys.platform == 'win32'
-TARGET = 'RongdaCLI/web'
-REVIEW = 'RongdaCLI/pending-review'
-USER = 'rongda-cli'
+TARGET = 'Rongda/web'
+USER = 'rongda'
+LEGACY = {'mcp': ('RongdaMCP/web', 'rongda-mcp'), 'cli': ('RongdaCLI/web', 'rongda-cli')}
+# Old macOS items were keyed by both service and account.
+def account_key(service):
+    return next((user for key,user in LEGACY.values() if key == service), USER)
+
+
+def review_scope():
+    location = os.path.normcase(str(Path(__file__).resolve().parent))
+    scope = os.environ.get("RONGDA_REVIEW_SCOPE","")
+    return hashlib.sha256((location+"|"+scope).encode()).hexdigest()[:24]
+
+
+REVIEW = 'Rongda/pending-review/' + review_scope()
+
+
+def review_dir():
+    return state_dir() / 'reviews' / review_scope()
 
 
 def state_dir():
     if MAC:
-        return Path.home() / 'Library' / 'Application Support' / 'RongdaCLI'
+        return Path.home() / 'Library' / 'Application Support' / 'Rongda'
     if WINDOWS:
-        return Path(os.environ['LOCALAPPDATA']) / 'RongdaCLI'
+        return Path(os.environ['LOCALAPPDATA']) / 'Rongda'
     raise RuntimeError('当前支持 Windows 和 macOS 本地桌面。')
 
 
@@ -42,8 +58,24 @@ def place_download(temp, out):
         temp.rename(out)
 
 
+_locked = threading.local()
+
+
 @contextmanager
 def session_lock():
+    if getattr(_locked,'held',False):
+        yield
+        return
+    with _os_lock():
+        _locked.held = True
+        try:
+            yield
+        finally:
+            _locked.held = False
+
+
+@contextmanager
+def _os_lock():
     if MAC:
         import fcntl
         folder = state_dir()
@@ -56,7 +88,7 @@ def session_lock():
                 fcntl.flock(f, fcntl.LOCK_UN)
         return
     import win32event, win32api
-    handle = win32event.CreateMutex(None, False, r'Local\RongdaCLIAccount')
+    handle = win32event.CreateMutex(None, False, r'Local\RongdaWebAccount')
     try:
         win32event.WaitForSingleObject(handle, win32event.INFINITE)
         try:
@@ -76,7 +108,7 @@ def keychain():
 def read_secret(service=TARGET):
     if MAC:
         try:
-            return keychain().get_password(service, USER)
+            return keychain().get_password(service, account_key(service))
         except Exception as exc:
             raise RuntimeError('无法读取 macOS 钥匙串，请核对访问权限。') from exc
     import win32cred, pywintypes

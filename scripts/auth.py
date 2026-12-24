@@ -16,7 +16,7 @@ def generation():
     except FileNotFoundError:return 'legacy'
 
 def rotate_generation():
-    # A random generation, never a login token. Other CLI processes reject stale proposals.
+    # A random generation, never a login token. Other MCP processes reject stale proposals.
     dest=_marker()
     dest.parent.mkdir(parents=True,exist_ok=True)
     tmp=dest.with_suffix('.tmp')
@@ -30,6 +30,67 @@ def rotate_generation():
 def external_login():
     return False
 
+class MigrationConflict(ValueError):
+    pass
+
+
+def _stamp():
+    return store.state_dir() / 'account-migrated-v1'
+
+
+def _mark_migrated():
+    stamp = _stamp()
+    stamp.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+    stamp.touch(mode=0o600)
+
+
+def migrate(source=None):
+    """Import a legacy login once. No old credentials are deleted or written to disk."""
+    if source not in (None,"mcp","cli") or external_login():
+        raise ValueError("当前无法迁移该登录")
+    with session_lock():
+        current=store.read_secret()
+        if current is not None:
+            if not _stamp().exists():
+                _mark_migrated()
+            if source:
+                raise ValueError("已有共享登录，不能覆盖")
+            return current
+        if _stamp().exists():
+            if source:
+                raise ValueError("已完成迁移，请使用扫码登录")
+            return None
+        candidates={}
+        for kind,(key,_) in store.LEGACY.items():
+            if source and source!=kind:
+                continue
+            raw=store.read_secret(key)
+            if raw is None:
+                continue
+            try:
+                item=json.loads(raw)
+                if not isinstance(item,dict) or not isinstance(item.get("token"),str) or not item["token"]:
+                    raise ValueError()
+            except ValueError:
+                raise ValueError("旧登录信息不可读，请选择其他登录来源或重新扫码") from None
+            candidates[kind]=item
+        if source and source not in candidates:
+            raise ValueError("没有对应的旧登录")
+        if not candidates:
+            return None
+        if len(candidates)==2:
+            ids={str(x.get('crmId') or 0) for x in candidates.values()}
+            if len(ids)>1 or '0' in ids:
+                raise MigrationConflict("旧 MCP 与 CLI 账号不同或身份不明，请用户选择登录来源，再用 whoami 的 migrate_from 或 CLI whoami --migrate-from mcp/cli。不自动选择。")
+        item=next(iter(candidates.values()))
+        store.write_secret(item)
+        saved=store.read_secret()
+        if not saved or json.loads(saved)!=item:
+            raise RuntimeError("迁移回读失败，原登录已保留")
+        _mark_migrated()
+        return saved
+
+
 def save(data,expected=None):
     with session_lock():
         if expected is not None and generation()!=expected:
@@ -38,10 +99,13 @@ def save(data,expected=None):
             raise ValueError('当前使用环境变量登录，不能覆盖')
         rotate_generation()
         store.write_secret(data)
+        _mark_migrated()
         return generation()
 
 def load():
     value=store.read_secret()
+    if value is None and not _stamp().exists():
+        value=migrate()
     if value is None:raise NotLoggedIn('请先运行 login，使用荣大 App 扫码确认')
     try:return json.loads(value)
     except ValueError as exc:raise RuntimeError('本机登录信息不可读，请检查系统凭据。') from exc

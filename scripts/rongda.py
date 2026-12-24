@@ -1,4 +1,4 @@
-"""Windows and macOS CLI for Rongda CLI. All business calls return one UTF-8 JSON object."""
+"""Windows and macOS Rongda CLI. All business calls return one UTF-8 JSON object."""
 import argparse
 import importlib.util
 import json
@@ -32,7 +32,7 @@ def number(value):
     return n
 
 
-INTRO = """荣大智慧云 · rongda-cli 1.5.5
+INTRO = """荣大智慧云 · rongda-cli 1.5.6
 让 Agent 直接接入荣大智慧云，自动下载项目文档、为云端已有文件上传新版本。新版本替换当前版，保留历史记录。每次上传都要先核对文件，再由你在对话中二次确认。"""
 
 GUIDE = """登录后可以直接这样说：
@@ -69,7 +69,9 @@ def welcome():
     except ModuleNotFoundError:
         status="尚未检测到完整依赖，请先运行 doctor 检查。"
     except Exception as exc:
-        if str(exc).startswith('/sys/v350/userInfo 返回 -462 '):
+        if type(exc).__name__=='MigrationConflict':
+            status=str(exc)
+        elif str(exc).startswith('/sys/v350/userInfo 返回 -462 '):
             status="登录已失效。请回复“登录荣大”重新扫码。"
         else:
             status="暂时无法核验，请检查网络或系统凭据后再查当前身份。"
@@ -84,6 +86,7 @@ def parser():
     for name in ("login","orgs","logout","switch_account","help","start"):
         cmds.add_parser(name)
     who=cmds.add_parser("whoami")
+    who.add_argument("--migrate-from",choices=["cli","mcp"],help="仅当旧登录冲突且用户明确选定来源后使用")
     who.add_argument("--refresh",action="store_true",help="跳过项目缓存并列出全部项目")
     who.add_argument("--projects",action="store_true",help="按组织列出全部可见项目")
     cmds.add_parser("projects").add_argument("org",type=number)
@@ -133,6 +136,8 @@ def run(args):
     import auth, control, service, review, accounts
     c=args.cmd
     if c=="whoami":
+        if args.migrate_from:
+            auth.migrate(args.migrate_from)
         if args.projects or args.refresh:
             import catalog
             return catalog.overview(refresh=args.refresh)

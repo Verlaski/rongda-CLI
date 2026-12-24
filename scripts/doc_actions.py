@@ -40,7 +40,7 @@ def pending(channel, value=None, clear=False):
     # payload in the CLI review database under a separate slot type.
     if store.WINDOWS and channel == "cli":
         import win32crypt
-        folder = store.state_dir()
+        folder = store.review_dir()
         folder.mkdir(parents=True,exist_ok=True)
         with closing(sqlite3.connect(folder / "review.db",isolation_level=None)) as db:
             db.execute("CREATE TABLE IF NOT EXISTS operations(slot INTEGER PRIMARY KEY,payload BLOB)")

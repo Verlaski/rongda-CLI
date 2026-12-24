@@ -64,7 +64,7 @@ def invalidate():
         store.delete_secret(store.REVIEW)
         store.delete_secret(store.REVIEW + "/operations/cli")
         return
-    dbfile = store.state_dir()/"review.db"
+    dbfile = store.review_dir()/"review.db"
     if dbfile.is_file():
         with closing(sqlite3.connect(dbfile)) as db:
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operations'").fetchone():
@@ -111,7 +111,7 @@ def logout():
         if auth.external_login():
             msg+="本次使用环境变量凭据，请移除原环境变量并重启服务。"
         else:
-            msg+="已清除本机登录和待确认的上传。"
+            msg+="已清除本机共享登录和待确认的上传。"
         return logged_out("expired" if expired else "logged_out",msg,
                           remote_confirmed=not expired,server_code=code)
     finally:

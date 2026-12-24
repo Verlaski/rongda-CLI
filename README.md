@@ -1,28 +1,35 @@
 <div align="center">
 
-<img src="./banner.svg" width="100%" alt="Rongda CLI · 荣大智慧云项目文档助手">
+<img src="./banner.svg" width="100%" alt="Rongda · MCP + CLI">
 
-# 荣大 CLI
+# Rongda · 荣大智慧云 MCP 与 CLI
 
 **在 Agent 对话里查项目、读底稿、下载历史版本，一次确认，批量上传新文件和修订稿。**
 
-[![下载荣大 CLI v1.5.5](https://img.shields.io/badge/下载CLI-v1.5.5-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.5/rongda-cli-1.5.5.zip)
+[![下载 Rongda v1.5.6](https://img.shields.io/badge/下载-v1.5.6-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.6/rongda-1.5.6.zip)
 ![Python 3.11 / 3.12](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Windows 和 macOS](https://img.shields.io/badge/Windows-macOS-087F79?style=for-the-badge)
 
 [快速上手](#快速上手) · [使用示例](#使用示例) · [版本管理](#版本管理) · [终端安装](#终端安装) · [Agent 指南](./SKILL.md)
 
-<sub>独立开发的第三方工具，非荣大官方出品。可在本机独立运行，无需安装 MCP。</sub>
+<sub>独立开发的第三方工具，非荣大官方出品。一个安装包提供 MCP 交互面板和独立命令行。</sub>
 
 </div>
 
 ## 快速上手
 
-**1. 安装**　[下载荣大 CLI（ZIP）](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.5/rongda-cli-1.5.5.zip)，解压到本机。按[终端安装](#终端安装)配置依赖，或将解压后的目录添加到支持本地脚本的 Agent 技能目录。
+**1. 安装**　[下载 Rongda v1.5.6（ZIP）](https://github.com/Verlaski/rongda-CLI/releases/download/v1.5.6/rongda-1.5.6.zip)，解压后按[终端安装](#终端安装)运行一次安装器，然后重新加载 Agent。
 
-**2. 登录**　在 Agent 对话里发送 **「登录荣大」**。默认浏览器会打开本机登录页，用荣大智慧云 App 扫码并在手机上确认。
+**2. 登录**　在对话里发送 **「登录荣大」**。已登录可直接使用。支持 MCP Apps 的宿主可在面板内扫码，CLI 使用本机浏览器页面。用荣大智慧云 App 扫码并在手机上确认。
 
-**3. 选项目**　回到原对话，回复 **「已登录」**。Agent 会核验身份，按组织列出项目。直接说想打开哪个项目即可。
+**3. 选项目**　回到对话，回复 **「已登录」**。Agent 会核验身份，按组织列出项目。直接说想打开哪个项目即可。
+
+| 日常任务 | 默认入口 |
+| --- | --- |
+| 浏览目录、历史版本、上传确认 | MCP，宿主支持时显示可点击卡片 |
+| 本地批处理、脚本分析、未接入 MCP 的宿主 | CLI，输出可供脚本读取的 JSON |
+
+两种入口共用登录、项目缓存和下载任务。一次上传的预检和确认须在同一入口完成。写入结果不明确时先回读，不会通过另一入口自动重传。
 
 <details>
 <summary><b>查看扫码登录页面</b> · 示例二维码无法登录</summary>
@@ -68,7 +75,7 @@
 >
 > **Agent**　已核验云端版本为 **V4**，原文件名保留，V3 仍可下载。
 
-- **操作日志**会在预检时展示，确认后随版本提交。用 `--remark` 写修订说明，批量清单中可逐项填 `remark`。CLI 自动加上 `【Rongda-CLI】` 前缀。
+- **操作日志**会在预检时展示，确认后随版本提交。用 `--remark` 写修订说明，批量清单中可逐项填 `remark`。实际提交入口分别加上 `【Rongda-CLI】` 或 `【Rongda-MCP】` 前缀。
 - **批量预检**集中列出版本变化、锁定及同名冲突。出现阻塞项时整批暂停，处理后重新预检。
 - **传输校验**在登记版本前核对 COS 返回的整文件 CRC64。不一致时停止登记，缺少校验值时标记为 `unavailable`。
 - **批量上传**时，同一项目的新文件和修订稿可列在一张清单里。核对后回复“全部上传”，最多 4 个文件同时传输。若只想上传其中几份，请先取消并重新预检。部分失败时逐项核对，已成功的文件会保留。
@@ -79,34 +86,27 @@
 
 ## 终端安装
 
-准备 Python 3.11 或 3.12（推荐 3.12）和系统 `curl`。在仓库根目录执行对应命令。
+准备 Python 3.11 或 3.12（推荐 3.12）和系统 `curl`。在解压目录执行一条命令。
 
-<details>
-<summary><b>Windows</b> · PowerShell</summary>
+**Windows · PowerShell**
 
 ```powershell
 [Console]::OutputEncoding=$OutputEncoding=[System.Text.UTF8Encoding]::new($false)
-py -3.12 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe -X utf8 scripts/rongda.py doctor
-.venv\Scripts\python.exe -X utf8 scripts/rongda.py start
+.\install.ps1
 ```
 
-</details>
-
-<details>
-<summary><b>macOS</b> · Terminal</summary>
+**macOS · Terminal**
 
 ```sh
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python scripts/rongda.py doctor
-.venv/bin/python scripts/rongda.py start
+sh install.sh
 ```
 
-</details>
+安装器把技能和虚拟环境放在 `~/.agents/skills/rongda-cli`。可加 `--target 自定义路径` 指定其他技能目录。需要手动发现技能的宿主，请将安装目录加入技能搜索范围。
 
-把最后一行的 `start` 换成 `login` 发起扫码。扫码后用 `whoami --projects` 查看全部组织和项目。
+- **自动注册**　仅识别到 Codex CLI 时自动注册。也会检测现有的 Cursor 和 Antigravity 标准 JSON 配置文件。发现多个宿主时，请指定目标。
+- **指定宿主**　使用 `--host codex`，或 `--config "配置文件绝对路径"` 合并到 `mcpServers` 格式的 JSON。要替换已有 rongda 入口，明确加 `--replace`。
+- **手工配置**　使用 `--host manual` 只输出 MCP 启动配置，不写宿主。宿主是否渲染面板由其 MCP Apps 支持情况决定。
+- **独立运行**　在安装目录，用 Windows 的 `.venv/Scripts/python.exe` 或 macOS 的 `.venv/bin/python` 执行 `-X utf8 scripts/rongda.py start`。以下为脚本子命令。
 
 | 常用命令 | 用途 |
 | --- | --- |
@@ -136,7 +136,9 @@ python3.12 -m venv .venv
 <details>
 <summary><b>登录凭据保存在哪里？</b></summary>
 
-扫码页只监听本机回环地址。凭据保存在 Windows 凭据管理器或 macOS 登录钥匙串中。从 v1.5.0 开始，通用版使用独立的凭据和缓存目录，首次使用需扫码。退出时会向荣大服务器请求注销当前会话。
+扫码页只监听本机回环地址。凭据保存在 Windows 凭据管理器或 macOS 登录钥匙串中。从 v1.5.6 开始，同一系统用户使用 `Rongda/web` 共享登录。首次使用自动迁移可识别的旧登录，旧记录保留用于回退。若旧 MCP 和 CLI 登录的账号不同，先选定来源，再执行 `whoami --migrate-from mcp` 或 `whoami --migrate-from cli`。请同时升级并重启各入口，旧预检需重做。新版退出时会请求服务端注销，清理共享登录，不会自动重新导入旧记录。
+
+MCP 的预检只保留在当前服务进程内，CLI 按安装路径保存预检。多个宿主共用同一 CLI 安装时，可为各宿主分别设置不同且稳定的 `RONGDA_REVIEW_SCOPE`。
 
 </details>
 

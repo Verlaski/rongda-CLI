@@ -1,4 +1,4 @@
-"""Retain one pending review per OS user across independent CLI commands."""
+"""Retain one pending review per OS user across independent CLI commands within one installation."""
 from dataclasses import asdict
 import json
 import sqlite3
@@ -11,7 +11,7 @@ import control
 
 
 def _database():
-    directory = store.state_dir()
+    directory = store.review_dir()
     directory.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(directory / "review.db", isolation_level=None)
     db.execute("CREATE TABLE IF NOT EXISTS review (slot INTEGER PRIMARY KEY, id TEXT, payload BLOB)")

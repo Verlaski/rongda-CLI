@@ -1,0 +1,307 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>荣大智慧云 · 项目文档</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#203247;background:#f3f6fa;font:14px/1.55 'Microsoft YaHei UI',sans-serif;--blue:#155dd8;--line:#e3eaf2;--muted:#65758a}main{max-width:1120px;margin:4vh auto;background:white;border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 8px 36px #23436b0a}body.embed{background:transparent}body.embed main{margin:0;box-shadow:none}header,nav,footer,.row,.line{display:flex;align-items:center;gap:10px}header{padding:16px 22px;border-bottom:1px solid var(--line)}header b{font-size:16px}header svg{width:32px;height:32px}.sp{flex:1}.pill{font-size:12px;padding:3px 9px;background:#e8f2ff;border-radius:6px;color:#1c5ac2}.ok{color:#08765c;font-size:13px}.ok:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin:0 6px 1px 0;background:currentColor}button,input{font:inherit}button{color:var(--blue);cursor:pointer;background:none;border:0;border-radius:7px;padding:6px 9px}button:hover{background:#edf4ff}button:focus-visible,input:focus{outline:2px solid #3377f0}button.primary{background:var(--blue);color:white}button:disabled{opacity:.45;cursor:default}#content{padding:18px 22px 0}h2{font-size:21px;margin:0;letter-spacing:.2px}small,footer,nav,.hint{color:var(--muted);font-size:12px}nav{gap:3px;flex-wrap:wrap;margin-bottom:10px}nav button{padding:2px 5px}nav button:first-child{padding-left:0}.line{flex-wrap:wrap;margin-bottom:14px}input{border:1px solid #dce4ef;border-radius:8px;padding:7px 10px;color:inherit;background:white;width:194px;min-width:0}.row{width:100%;color:inherit;text-align:left;min-height:49px;border-bottom:1px solid #eff2f6;padding:7px 10px;border-radius:0}.row:hover,.row.active{background:#edf5ff}.row b{font-weight:500}.name{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.date{width:126px}.size{width:74px;text-align:right}.ver{width:48px;color:var(--blue)}.status{width:70px}.lock{color:#b15b13}.head{background:#f5f8fc!important;color:#637389;min-height:33px;font-size:12px}.head .name{padding-left:37px}.card .head .name{padding-left:0}.ops{width:102px;text-align:center}.card .row{font-size:13px}.card .row button{padding:6px 8px}.scroll{overflow:auto;max-height:56vh;min-height:90px}.embed .scroll{max-height:315px}.icon{width:27px;height:28px;display:grid;place-items:center;background:#e4efff;color:var(--blue);border-radius:6px;font-size:11px;font-weight:bold}.folder{background:#ffbd48;height:18px;border-radius:3px;position:relative;margin-top:3px}.folder:before{position:absolute;content:"";background:#eea72e;border-radius:3px 3px 0 0;top:-4px;width:13px;height:5px;left:0}.xlsx{color:#08765c;background:#d9f6e8}.pdf{color:#b34236;background:#ffe6e0}footer{padding:12px 22px;border-top:1px solid var(--line);flex-wrap:wrap}#detail:not(:empty){margin:12px 0;padding:14px 16px;background:#f1f6ff;border-radius:9px;overflow-wrap:anywhere}#detail .line{margin:8px 0 0}#alert:not(:empty){padding:9px 20px;background:#fff4dc;color:#875512;overflow-wrap:anywhere}#progress{height:3px}body.busy #progress{background:linear-gradient(90deg,#fff,#2473ed,#fff);background-size:200%;animation:slide 1s linear infinite}@keyframes slide{to{background-position:-200%}}.card{padding:15px 0 20px;overflow-wrap:anywhere}.card p{white-space:pre-wrap;max-height:270px;overflow:auto}.card input{width:100%}#qr{text-align:center}#qr img{width:230px;max-width:100%}#qr p{color:#536781}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;padding-bottom:19px}.grid button{border:1px solid var(--line);padding:14px;text-align:left;display:flex;align-items:center;gap:10px;color:#22334a}#alert button{margin-left:12px}
+@media(max-width:800px){.date{display:none}main{margin:0}#content,header,footer{padding-left:13px;padding-right:13px}}@media(max-width:555px){.size,.orgtag{display:none}.row{gap:5px;font-size:13px}.ver{width:31px}.status{width:57px;font-size:11px}header{gap:6px}header b{font-size:14px}.line input{width:135px}.pill{font-size:11px;padding:3px 5px}}
+.review{padding:8px 0 18px;overflow-wrap:anywhere}.review h2{font-size:18px;line-height:1.5;margin:12px 0}.review .versions{display:flex;gap:12px;align-items:center;background:#f1f6ff;border-radius:10px;padding:12px 16px;color:#1c4e9c}.versions b{font-size:21px}.review dl{margin:14px 0}.review dt{font-size:12px;color:var(--muted);margin:10px 0 3px}.review dd{margin:0;user-select:text}.review .question{font-size:15px;margin:12px 0 4px}.review .pill{display:inline-block}
+header{flex-wrap:wrap;gap:6px}#exit{color:#a43e33}#exit:hover{background:#fff2ee}#auth{font-size:13px}header button{padding:5px 7px}.accountNote{background:#f4f7fc;padding:12px;border-radius:10px;margin:8px 0 17px;overflow-wrap:anywhere}.accountNote span{color:#51647b}.danger{color:white;background:#ad4032}.danger:hover{background:#91352a}
+.catalogHead{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.catalogHead input{flex:1;max-width:245px;min-width:130px}
+.catalogGroup{border-top:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:minmax(125px,29%) 1fr;gap:12px;align-items:center}
+.catalogGroup strong{display:block;overflow-wrap:anywhere;font-size:14px}
+.catalogGroup small,.catalogGroup .empty{color:var(--muted);font-size:12px}
+.catalogGroup .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.catalogGroup button{background:#eef5ff;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:7px 10px}
+.catalogGroup button:hover{background:#dcecff}
+.catalogGroup .retry{color:#9a5200;background:#fff5de}
+@media(max-width:460px){.catalogGroup{grid-template-columns:1fr;gap:5px}.catalogHead h2{width:100%}}
+</style>
+<main><header><svg viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="9" fill="#175ed4"/><path d="M8 21h15a4 4 0 000-8 7.1 7.1 0 00-13.8 1A3.6 3.6 0 008 21Z" stroke="white" stroke-width="2"/><path d="m13 17 3-3 3 3m-3-2v9" stroke="white" stroke-width="2"/></svg><b>荣大智慧云</b><span class="pill">生产环境</span><span class="sp"></span><button id="auth" title="查看账号和组织">连接中</button><button id="sign">扫码登录</button><button id="exit" hidden>退出登录</button></header><div id="progress"></div><div id="alert" role="status"></div><div id="content"><p>正在加载项目文档…</p></div><footer id="foot">荣大智慧云 · 项目文档</footer></main>
+<script>
+const $=id=>document.getElementById(id), box=$('content'),foot=$('foot'),alertBox=$('alert'),embed=parent!==window||!!window.openai
+if(embed)document.body.classList.add('embed')
+let seq=0,calls=new Map(),current,rev=0,orgNames={},qrRev=0
+function send(method,params,id){parent.postMessage({jsonrpc:'2.0',method,params,...(id?{id}:{})},'*')}
+function rpc(method,params){return new Promise((resolve,reject)=>{let id=++seq;calls.set(id,{resolve,reject});send(method,params,id)})}
+function unpack(result){
+ if(result?.isError)throw Error(result.content?.[0]?.text||'请求失败')
+ if(result?._meta?.ticket||result?._meta?.status!==undefined)return result._meta
+ const data=result?.structuredContent??result?.structured_content??result
+ if(data?.view)return data
+ const raw=typeof data==='string'?data:result?.content?.find(x=>x.type==='text')?.text
+ if(raw)return JSON.parse(raw)
+ throw Error('未收到可显示的目录结果')
+}
+async function request(name,args={}){
+ if(embed){
+  if(!connected&&window.openai?.callTool)return unpack(await window.openai.callTool(name,args))
+  if(!connected)throw Error('尚未连接对话宿主，请重试连接')
+  return unpack(await rpc('tools/call',{name,arguments:args}))
+ }
+ const res=await fetch('/tool',{method:'POST',headers:{'Content-Type':'application/json','X-Rongda':'panel'},body:JSON.stringify({name,arguments:args})})
+ const d=await res.json();if(d.error)throw Error(d.error);return d
+}
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function btn(t,f,c){let b=el('button',t,c);b.onclick=f;return b}
+function spacer(){return el('span','','sp')}
+function error(e){alertBox.textContent=e.message||String(e);if(/未登录|请先运行 login|登录状态已失效|登录过期/.test(alertBox.textContent))logged(false)}
+function logged(ok,user){
+ $('auth').textContent=ok===null?'查看账号':ok?(user?.name||'已登录'):'未登录'
+ $('auth').className=ok?'ok':''
+ $('auth').title=ok?'查看当前账号与组织':'查询登录状态'
+ $('sign').textContent=ok?'切换账号':'扫码登录'
+ $('exit').hidden=!ok
+}
+function accountAction(action){
+ const switching=action==='switch_account'
+ const prompt=el('div',null,'accountNote')
+ const buttons=el('div',null,'line')
+ const submit=btn(switching?'退出并扫码':'确认退出',()=>{
+    submit.disabled=true;go(action)
+ },'danger')
+ buttons.append(btn('取消',()=>alertBox.replaceChildren()),submit)
+ prompt.append(el('b',switching?'切换荣大账号？':'退出荣大智慧云？'),
+  el('p','将退出本机 MCP 和 CLI 共用的荣大会话，并作废待确认的上传。'+(switching?'需重新扫码，取消扫码不会恢复旧登录。':'')),buttons)
+ alertBox.replaceChildren(prompt)
+}
+async function go(name,args={}){
+ const id=++rev;qrRev++;alertBox.textContent='';document.body.classList.add('busy')
+ try{const d=await request(name,args);if(id===rev)render(d)}catch(e){if(id===rev){if(!current)box.replaceChildren(el('p','暂时无法读取，请刷新或扫码登录。'));error(e);alertBox.append(['logout','switch_account'].includes(name)?btn('核实登录状态',()=>go('whoami')):btn('重试',()=>go(name,args)))}}finally{if(id===rev)document.body.classList.remove('busy')}
+}
+function orgs(){go('list_organizations')}
+function projects(org_id){go('list_projects',{org_id})}
+function base(d){return {org_id:d.org_id,project_id:d.project_id}}
+function folder(d,id=0,page=0){go('list_documents',{...base(d),parent_id:id,page,page_size:d.page_size||15,detailed:true,keyword:id===d.parent_id?d.keyword||'':''})}
+function historyOf(d,id,page=1){go('list_versions',{...base(d),parent_id:d.parent_id,file_id:id,page})}
+function sz(n){return n==null?'—':n<1024?n+' B':n<1048576?(n/1024).toFixed(2)+' KB':(n/1048576).toFixed(2)+' MB'}
+function path(d){
+ let nav=el('nav');nav.append(btn('组织',orgs))
+ if(d.org_id)nav.append(' / ',btn(orgNames[d.org_id]||d.org||'项目列表',()=>projects(d.org_id)))
+ if(d.project_id)nav.append(' / ',btn(d.project||'项目文档',()=>folder(d)))
+ for(let f of Array.isArray(d.folders)?d.folders:[])nav.append(' / ',btn(f.name,()=>folder(d,f.id)))
+ box.append(nav)
+}
+async function copy(text,b){
+ try{await navigator.clipboard.writeText(text);b.textContent='已复制'}catch{
+ let i=el('input');i.value=text;i.readOnly=true;i.style.width='100%';b.parentNode.append(i);i.select()
+ if(document.execCommand('copy')){b.textContent='已复制';i.remove()}else b.textContent='按 Ctrl+C 复制'}
+}
+function actions(parent,d,r,addr){
+ let line=el('div',null,'line'),b=btn('复制地址',()=>copy(addr,b),'primary')
+ line.append(b,btn('下载',()=>go('download_address',{file_address:addr})),btn('版本历史',()=>historyOf(d,r.id)),btn('锁定状态',()=>go('file_status',{file_address:addr})))
+ parent.append(line)
+}
+function files(d){
+ const bar=el('div',null,'line'),input=el('input');input.placeholder='筛选本页文件';input.type='search'
+ bar.append(el('h2',d.folders.at(-1)?.name||d.project||(d.parent_id?'目录 #'+d.parent_id:'项目文档')),el('small',d.total+' 项'),spacer(),input,btn('刷新',()=>folder(d,d.parent_id,d.page)))
+ const list=el('div',null,'scroll'),detail=el('div');detail.id='detail'
+ let head=el('div',null,'head row')
+ for(let [k,t] of Object.entries({name:'文件名',ver:'版本',status:'状态',date:'修改时间',size:'大小'}))head.append(el('span',t,k))
+ box.append(bar,head,list,detail)
+ function update(){list.replaceChildren();detail.replaceChildren()
+ for(let r of d.items.filter(i=>i.docName.toLowerCase().includes(input.value.toLowerCase()))){
+ let dir=r.docType===1,ext=r.docName.split('.').pop().toLowerCase(),b=btn('',()=>{if(dir)return folder(d,r.id)
+ list.querySelectorAll('.active').forEach(e=>e.classList.remove('active'));b.classList.add('active')
+ detail.replaceChildren(el('b',r.docName),el('div',[r.state,r.updateUserName||r.createUserName,r.updateTime,sz(r.docSize)].filter(Boolean).join(' · '),'hint'))
+ actions(detail,d,r,r.address)},'row')
+ b.title=r.docName
+ b.append(el('span',dir?'':({doc:'W',docx:'W',xlsx:'X',xls:'X',pdf:'PDF',pptx:'P'}[ext]||ext.slice(0,3).toUpperCase()),'icon '+(dir?'folder':ext)),el('b',r.docName,'name'),el('span',dir?'':'V'+r.docVersionNumber,'ver'),el('small',dir?'—':r.state,'status '+(r.state==='未锁定'||dir?'':'lock')),el('small',(r.updateTime||'').slice(0,16),'date'),el('small',sz(r.docSize),'size'))
+ list.append(b)}
+ if(!list.children.length)list.append(el('p','没有匹配的项目','hint'))}
+ input.oninput=update;update()
+ const download=btn(d.parent_id?'下载此文件夹':'下载整个项目文档',async()=>{
+  download.disabled=true;download.textContent='正在下载…'
+  try{await go('download_folder',{...base(d),folder_id:d.parent_id})}
+  finally{download.disabled=false;download.textContent=d.parent_id?'下载此文件夹':'下载整个项目文档'}
+ })
+ download.title='包含所有子目录与文件，不受当前页筛选条件影响'
+ foot.append(download,spacer(),el('span','第 '+(d.page+1)+' 页'))
+ if(d.page)foot.append(btn('上一页',()=>folder(d,d.parent_id,d.page-1)))
+ if(d.next_page!=null)foot.append(btn('下一页',()=>folder(d,d.parent_id,d.next_page)))
+}
+function overview(d){
+ const head=el('div',null,'catalogHead'),filter=el('input'),list=el('div',null,'scroll')
+ filter.placeholder='搜索组织或项目';filter.setAttribute('aria-label',filter.placeholder)
+ const count=el('small')
+ head.append(el('h2','全部项目'),spacer(),filter,btn('刷新',()=>go('list_all_projects',{refresh:true})))
+ box.append(head,list)
+ if(!d.projects_complete)box.insertBefore(el('p',d.failed_org_ids.length+' 个组织查询失败，合计仅含已查到的项目。'),list)
+ foot.append(count,spacer(),btn('按组织浏览',orgs))
+ function draw(){
+  const q=filter.value.trim().toLowerCase()
+  let total=0
+  list.replaceChildren()
+  for(const org of d.organizations){
+   const name=org.orgName||'未命名组织'
+   orgNames[org.id]=name
+   const match=(name+' #'+org.id).toLowerCase().includes(q)
+   const items=(org.projects||[]).filter(p=>match||(p.name+' #'+p.id).toLowerCase().includes(q))
+   if(!match&&!items.length)continue
+   const row=el('div',null,'catalogGroup'),left=el('div'),right=el('div',null,'chips')
+   left.append(el('strong',name),el('small','#'+org.id))
+   if(org.projects===null)right.append(btn('查询失败 · 重试',()=>projects(org.id),'retry'))
+   else if(!items.length)right.append(el('span','暂无项目','empty'))
+   const counts=new Map()
+   for(const p of org.projects||[])counts.set(p.name,(counts.get(p.name)||0)+1)
+   for(const p of items){
+    const b=btn(p.name,()=>folder({org_id:org.id,project_id:p.id}))
+    b.title=name+' / '+p.name+' #'+p.id
+    if(counts.get(p.name)>1)b.append(el('small',' #'+p.id))
+    right.append(b)
+   }
+   total+=items.length;row.append(left,right);list.append(row)
+  }
+  count.textContent=list.childElementCount+' 个组织 · '+total+' 个项目'
+  if(!list.childElementCount)list.append(el('p',q?'未找到匹配的组织或项目':'暂无可见组织'))
+  list.scrollTop=0
+ }
+ filter.oninput=draw;draw()
+}
+function render(d){
+ current=d;qrRev++;box.replaceChildren();foot.replaceChildren();alertBox.textContent='';logged(d.logged_in,d.user)
+ if(d.view==='login')return qr()
+ if(d.view==='account'){
+  orgNames={}
+  if(!d.logged_in){
+   box.append(el('h2',d.status==='logged_out'?'已退出登录':'当前未登录'),el('p',d.message),btn('扫码登录',()=>go('login'),'primary'))
+   foot.append('当前系统用户 · 荣大智慧云');return
+  }
+  const summary=el('div',null,'accountNote')
+  summary.append(el('b',d.user.name),el('span','　'+[d.user.account,'账号编号 '+d.user.crm_id,d.total+' 个可见组织'].filter(Boolean).join(' · ')))
+  box.append(summary);if(d.project_total!==undefined)return overview(d)
+  d={...d,view:'orgs',items:d.organizations}
+ }
+ path(d)
+ if(['orgs','projects'].includes(d.view)){
+ foot.append(btn('全部项目',()=>go('list_all_projects')),spacer())
+ if(!d.items.length)box.append(el('p',d.view==='orgs'?'暂无可见组织':'暂无项目'))
+ box.append(el('h2',d.view==='orgs'?'选择组织':'选择项目'))
+ const grid=el('div',null,'grid');grid.style.marginTop='14px'
+ for(let x of d.items){if(x.orgName)orgNames[x.id]=x.orgName
+ let b=btn('',()=>x.orgName?projects(x.id):folder({...d,project_id:x.id}))
+ b.append(el('b',x.orgName||x.name),spacer(),el('small','#'+x.id));grid.append(b)}
+ box.append(grid);foot.append(d.items.length+' 项');return}
+ if(d.view==='search'||d.view==='tree'){
+  box.append(el('h2',(d.view==='tree'?'目录树':'项目搜索')+' · '+d.total+' 项'))
+  const list=el('div',null,'scroll')
+  for(const row of d.items){
+   const wrap=el('div',null,'line')
+   wrap.style.flexWrap='wrap'
+   const jump=btn((row.docType===1?'📁 ':'')+(row.path||row.docName),()=>folder(d,row.docType===1?row.id:row.parentId))
+   jump.style.paddingLeft=(8+((row.level||1)-1)*14)+'px'
+   jump.style.textAlign='left';jump.style.overflowWrap='anywhere'
+   wrap.append(jump,spacer())
+   if(row.address){
+    const copyLink=btn('复制地址',()=>copy(row.address,copyLink))
+    wrap.append(el('small',row.version),copyLink,btn('下载',()=>go('download_address',{file_address:row.address})))
+   }
+   list.append(wrap)
+  }
+  box.append(list)
+  foot.append(d.count_only?'仅统计':d.view==='tree'?'点击目录进入':'点击路径定位到所在目录')
+  if(d.next_page!=null)foot.append(spacer(),el('span','还有下一页 · 请继续查询'))
+  return
+ }
+ if(d.view==='files')return files(d)
+ if(d.view==='folder_download'){
+  const card=el('section',null,'card')
+  card.append(el('small',({complete:'下载完成',partial:'部分下载成功',failed:'下载失败'})[d.status]),
+   el('h2',d.folder_name),el('p',d.files+' 个文件 · '+d.folders+' 个子目录 · '+sz(d.bytes)),
+   el('p',d.directory,'hint'))
+  if(d.failed){
+   const errors=el('div',null,'scroll')
+   for(const f of d.failures)errors.append(el('p',f.path+' · '+f.reason))
+   card.append(el('b',d.failed+' 项未完成'),errors)
+  }
+  box.append(card);foot.append(btn('返回目录',()=>folder(d,d.parent_id)));return
+ }
+ if(d.view==='download-set'){
+  box.append(el('h2','版本下载 · '+d.completed+' / '+d.total),el('p',d.directory,'hint'))
+  for(const v of d.items)box.append(el('p',v.version+' · '+(v.file||v.error)))
+  return
+ }
+ if(d.view==='proposal'&&d.status==='blocked'){
+  box.append(el('h2','上传已阻止'),el('p',d.target.docName),el('p',d.message),
+   el('p',[d.expected_version,'→',d.current_version,d.state?.state,d.state?.userName].filter(Boolean).join(' ')))
+  return
+ }
+ if(d.view==='proposal'){
+  const review=el('section',null,'review'),versions=el('div',null,'versions'),paths=el('dl')
+  versions.append(el('small','当前'),el('b',d.from_version),'→',el('small','预计'),el('b',d.to_version))
+  for(const [label,value] of [['荣大位置',d.remote_path],['本地文件 · '+sz(d.bytes),d.local_file]]){
+   paths.append(el('dt',label),el('dd',value))
+  }
+  paths.append(el('dt','操作日志'),el('dd',d.remark),el('dt','实时状态'),el('dd',d.state.state))
+  review.append(el('span','待确认 · 尚未上传','pill'),el('h2',d.target.docName),versions,paths,
+    el('small','提交后团队成员将看到新版本。未自动比较正文差异。'))
+  box.append(review)
+  foot.append(el('b','确认上传这个版本吗？'),spacer(),el('span','直接回复“可以，传吧”或“取消”'))
+  return
+ }
+ const card=el('section',null,'card');box.append(card)
+ card.append(el('small',({download:'下载完成 '+(d.downloaded_version||''),read:'文档内容 '+(d.downloaded_version||''),versions:'版本历史 · '+d.total+' 条',status:'实时状态',proposal:'等待对话确认',result:d.status==='cancelled'?'已取消上传':d.status==='verified'?'版本更新已核实':'需核对版本',lock:d.status==='verified'?'锁状态已核实':'需核对锁状态'})[d.view]||'项目文档'),el('h2',d.source?.docName||d.target?.docName||d.file?.split('\\').pop()))
+ if(d.state||d.after){let s=d.state||d.after;card.append(el('p',[s.state,s.userName,s.lockTime].filter(Boolean).join(' · ')))}
+ if(d.view==='versions'){
+ let top=el('div',null,'head row')
+ for(let [t,c] of [['版本','ver'],['生成人',''],['操作日志','name'],['日期','date'],['大小','size'],['操作','ops']])top.append(el('span',t,c))
+ card.append(top);let list=el('div',null,'scroll');for(let v of d.items){let row=el('div',null,'row');row.append(el('b','V'+v.docVersionNumber,'ver'),el('span',v.userName||'—'),el('span',v.docDescript||'—','name'),el('small',v.updateTime,'date'),el('small',sz(v.docSize),'size'),btn('查看',()=>go('read_version',{file_address:d.address,version:'V'+v.docVersionNumber})),btn('下载',()=>go('download_version',{file_address:d.address,version:'V'+v.docVersionNumber})));list.append(row)}card.append(list)
+ if(d.page>1)foot.append(btn('上一页',()=>historyOf(d,d.file_id,d.page-1)))
+ if(d.page<d.pages)foot.append(btn('下一页',()=>historyOf(d,d.file_id,d.page+1)))}
+ if(d.file)card.append(el('p',d.file+' · '+sz(d.bytes)))
+ if(d.text)card.append(el('p',d.text))
+ if(d.current)card.append(el('p','当前版本 V'+d.current.docVersionNumber))
+ if(d.message)card.append(el('p',d.message))
+ if(d.downloaded_version)card.append(btn('返回版本历史',()=>historyOf(d,d.file_id)));else if(d.address&&d.source&&d.view!=='versions')actions(card,d,d.source,d.address)
+ if(d.view==='versions'){let b=btn('复制文件地址',()=>copy(d.address,b));foot.append(b)}
+ if(d.project_id)foot.append(spacer(),btn('返回所在目录',()=>folder(d,d.parent_id??d.target?.parentId??0)))
+}
+async function qr(){
+ const id=++qrRev;rev++;document.body.classList.remove('busy');box.replaceChildren();foot.replaceChildren();alertBox.textContent=''
+ let area=el('section'),img=el('img'),msg=el('p','正在生成二维码…');area.id='qr';area.append(el('h2','使用荣大智慧云 App 扫码'),img,msg);box.append(area)
+ foot.append(btn('返回组织',orgs),spacer(),btn('刷新二维码',qr))
+ try{let q=await request('qr_session');if(qrRev!==id)return;img.src=q.image;msg.textContent='登录后会话保存在本机系统凭据库'
+ while(qrRev===id){await new Promise(r=>setTimeout(r,1800));if(id!==qrRev)return
+ let v=await request('qr_session',{ticket:q.ticket});if(id!==qrRev)return
+ if(v.status===2){img.remove();area.querySelector('h2').textContent='登录成功';msg.textContent='正在获取全部项目…';foot.replaceChildren();return go('list_all_projects')}if(v.status===1)msg.textContent='请在手机上确认';if(v.status===3){msg.textContent='二维码已过期，请刷新';img.remove();return}}}catch(e){error(e)}
+}
+$('auth').onclick=()=>go('whoami')
+$('sign').onclick=()=>current?.logged_in?accountAction('switch_account'):go('login')
+$('exit').onclick=()=>accountAction('logout')
+let connected=false
+if(embed){
+ const info={name:'rongda-documents',version:'4.1.0'}
+ function display(payload){
+  try{let data=unpack(payload);if(data.view)render(data)}
+  catch(e){error(e);box.replaceChildren(btn('查看组织',orgs))}
+ }
+ function legacy(){
+  if(!current&&window.openai?.toolOutput)display(window.openai.toolOutput)
+ }
+ function resize(){send('ui/notifications/size-changed',{height:Math.ceil(document.querySelector('main').getBoundingClientRect().height)+2})}
+ function connect(){
+  alertBox.replaceChildren()
+  const timer=setTimeout(()=>{
+   if(!connected&&!current){box.replaceChildren(el('p','正在等待对话宿主连接。'),btn('重试连接',connect,'primary'))}
+  },5000)
+  rpc('ui/initialize',{appInfo:info,clientInfo:info,appCapabilities:{availableDisplayModes:['inline']},protocolVersion:'2026-01-26'})
+   .then(()=>{
+    clearTimeout(timer);connected=true;send('ui/notifications/initialized',{});resize()
+    if(!current)box.replaceChildren(el('p','等待工具结果…'),btn('查看组织',orgs))
+   }).catch(e=>{clearTimeout(timer);if(!current){error(e);box.replaceChildren(btn('重试连接',connect))}})
+ }
+ window.addEventListener('openai:set_globals',e=>{
+  if(!connected&&e.detail?.globals?.toolOutput)display(e.detail.globals.toolOutput)
+ })
+ window.addEventListener('message',e=>{if(e.source!==parent||!e.data)return
+ let {id,result,error:err,method,params}=e.data
+ if(!method&&calls.has(id)){let c=calls.get(id);calls.delete(id);err?c.reject(Error(err.message)):c.resolve(result)}
+ if(method==='ui/notifications/tool-result')display(params)
+ if(method==='ui/resource-teardown'){qrRev++;rev++;parent.postMessage({jsonrpc:'2.0',id,result:{}},'*')}
+ })
+ if(parent!==window){connect();new ResizeObserver(()=>{if(connected)resize()}).observe(document.querySelector('main'))}
+ legacy()
+}else{
+ const q=new URLSearchParams(location.search),d={org_id:+q.get('org_id'),project_id:+q.get('project_id')}
+ if(q.get('view')==='login')go('login');else if(q.get('view')==='versions')historyOf({...d,parent_id:+q.get('parent_id')},+q.get('file_id'),+q.get('page')||1);else if(d.project_id)folder(d,+q.get('parent_id'),q.get('view')==='files'?+q.get('page'):0);else if(d.org_id)projects(d.org_id);else orgs()
+}
+</script></html>
