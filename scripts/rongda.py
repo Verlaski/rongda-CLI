@@ -32,8 +32,8 @@ def number(value):
     return n
 
 
-INTRO = """荣大智慧云 · rongda-cli 1.5.9
-让 Agent 直接接入荣大智慧云，自动下载项目文档、为云端已有文件上传新版本。新版本替换当前版，保留历史记录。每次上传都要先核对文件，再由你在对话中二次确认。"""
+INTRO = """荣大智慧云 · rongda-cli 1.5.10
+让 Agent 直接接入荣大智慧云，自动下载项目文档、为云端已有文件上传新版本。新版本替换当前版，保留历史记录。明确要求上传时自动检查，通过即提交，遇锁定或版本变化则停止。"""
 
 GUIDE = """登录后可以直接这样说：
 
@@ -42,8 +42,8 @@ GUIDE = """登录后可以直接这样说：
 | 查看所属组织 | 我有哪些组织？ |
 | 查询项目和目录 | 列出某个组织的项目，打开指定项目的根目录。 |
 | 项目搜索 | 查询整个项目中名称或正文包含关键词的文档。 |
-| 批量上传 | 把这几份文件一起预检，整批确认一次后并行上传。 |
-| 新增资料 | 新建目录并首次上传，先展示预检清单。 |
+| 批量上传 | 把这几份文件一起预检，通过后并行上传。 |
+| 新增资料 | 首次上传整个文件夹，遇到同名冲突则停止。 |
 | 文档动态 | 查询文件属性、操作日志、备注、提醒和回收站。 |
 | 下载文件夹 | 下载整个文件夹及所有子目录，保留原目录结构。 |
 | 下载文件 | 把这份底稿的最新版和 V2 下载到指定文件夹。 |
@@ -123,7 +123,8 @@ def parser():
             t.add_argument("--limit",type=number,default=4000)
         if name=="prepare":
             t.add_argument("local_file")
-            t.add_argument("--remark",default="",help="操作日志正文，自动加工具前缀")
+            t.add_argument("--submit",action="store_true",help="检查通过即上传新版本")
+            t.add_argument("--remark",default="",help="操作日志正文，最多 50 字，不加工具前缀")
     ls.add_argument("--page",type=number,default=0)
     ls.add_argument("--size",type=number,default=15)
     choice=cmds.add_parser("decide")
@@ -179,6 +180,9 @@ def run(args):
     if c=="prepare":
         import doc_actions
         doc_actions.invalidate("cli")
+        if args.submit:
+            review.invalidate()
+            return control.proposal(addr,args.local_file,args.remark,submit=True)
         return review.prepare(addr,args.local_file,args.remark)
     if c=="versions":
         api,row=control.resolve(addr,False)

@@ -288,7 +288,7 @@ def import_tree(api, parent, local, entries):
     return dict(result, created=created)
 
 
-def batch_plan(api, specs, root, cli):
+def batch_plan(api, specs, root):
     from rdapi import upload
     check(isinstance(specs,list) and specs, "需要非空文件清单")
     org, pid = int(api.h["orgId"]), int(api.h["projectId"])
@@ -302,7 +302,7 @@ def batch_plan(api, specs, root, cli):
         check(p.is_file(), "批量清单只接受文件，整目录请用 upload")
         entry = manifest(spec["local_file"])[0]
         entry.update(local_file=str(p),can_upload=True,
-                     remark=operation_log(spec.get("remark",""),cli,new="file_address" not in spec))
+                     remark=operation_log(spec.get("remark",""),new="file_address" not in spec))
         if "file_address" in spec:
             o, project_id, parent, fid, name, ver = control.parse_address(spec["file_address"])
             check((o,project_id)==(org,pid), "批量上传仅限同一项目")
@@ -414,7 +414,7 @@ def build(api, args):
     )
     if op == "upload-many":
         check(not fid and not parent,"每个文件单独指定目标")
-        entries=batch_plan(api,name,root,args["cli"])
+        entries=batch_plan(api,name,root)
         blocked=sum(not e["can_upload"] for e in entries)
         if blocked:
             return dict(plan,status="blocked",can_upload=False,blocked_count=blocked,total=len(entries),entries=entries)
@@ -443,10 +443,11 @@ def build(api, args):
                 entries=[dict(path=n, folder=True) for n in names],
             )
         if op == "upload":
+            log = operation_log(args["remark"],new=True)
             items = manifest(name)
             for item in items:
                 if not item["folder"]:
-                    item["remark"]=operation_log(args["remark"],args["cli"],new=True)
+                    item["remark"]=log
             plan.update(
                 local_path=name,
                 entries=items,
@@ -459,9 +460,10 @@ def build(api, args):
     return inspect_change(api, args, plan, root)
 
 
-def prepare(org, pid, action, entry_id=0, target_folder=0, value="", channel=CHANNEL, remark=""):
+def prepare(org, pid, action, entry_id=0, target_folder=0, value="", channel=CHANNEL, remark="", *, submit=False):
+    check(not submit or action in ("upload","upload-many"),"只有上传可直接提交")
     args = dict(
-        action=action, entry_id=entry_id, target_folder=target_folder, value=value,cli=channel=="cli",remark=remark
+        action=action, entry_id=entry_id, target_folder=target_folder, value=value,remark=remark
     )
     nonce = secrets.token_hex(16)
     with store.session_lock():
@@ -485,7 +487,12 @@ def prepare(org, pid, action, entry_id=0, target_folder=0, value="", channel=CHA
         with store.session_lock():
             verify(api)
             check(pending(channel).get("nonce") == nonce, "预检已被替换")
-            pending(channel, record)
+            if submit:
+                pending(channel, clear=True)
+            else:
+                pending(channel, record)
+    if submit:
+        return _execute(record)
     for e in plan.get("entries", []):
         e.pop("digest", None)
     if "history" in plan:
@@ -525,6 +532,11 @@ def decide(request_id, decision, user_reply, channel=CHANNEL):
     if args["action"] in ("upload-many","upload"):
         check(not re.search(r"只传|只上传|只要|除了|排除|跳过|换稿|先传|仅传|仅上传|不包括|等会|等等|\b(only|except|skip)\b",user_reply,re.I),
               "回复未明确同意整批，需按新范围重新预检")
+    return _execute(record)
+
+
+def _execute(record):
+    args = record["args"]
     with project(record["org"], record["pid"]) as api:
         check(
             api.epoch == record["epoch"] and api.h["crmId"] == record["actor"],

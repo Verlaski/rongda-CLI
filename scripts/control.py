@@ -101,11 +101,11 @@ class Proposal:
 # 仅保留最近一次预检，避免换稿后误用前一份确认。编号只做关联，不代表用户同意。
 pending: dict[str,Proposal]={}
 mutex=threading.Lock()
-def proposal(url,local_file,remark='',*,cli=False):
+def proposal(url,local_file,remark='',*,submit=False):
     epoch=auth.generation()
     with mutex:pending.clear()
+    remark=operation_log(remark)
     a,r=resolve(url,False)
-    remark=operation_log(remark,cli)
     path=Path(local_file)
     check(path.is_absolute(),'请传入本地绝对路径')
     path=path.resolve(strict=True)
@@ -117,13 +117,16 @@ def proposal(url,local_file,remark='',*,cli=False):
     org=next(x['orgName'] for x in a.post('/global/org/v420/getOrgInfosByCrmId') if str(x['id'])==a.h['orgId'])
     full='/'.join([org,ctx['project']]+[x['name'] for x in ctx['folders']]+[r['docName']])
     with path.open('rb') as f:digest=hashlib.file_digest(f,'sha256').hexdigest()
+    item=Proposal(url,str(path),digest,ctx,a.h['crmId'],r['docId'],version(r),epoch,remark)
+    if submit:
+        return _submit_version(item)
     request_id=secrets.token_urlsafe(18)
     info.update(ctx,org=org,address=url,remote_path=full,from_version=version(r),
                 to_version='V'+str(int(r['docVersionNumber'])+1),request_id=request_id,
                 message='仅预检，未上传。请核对两端文件与版本，直接在对话中回复是否上传。')
     with mutex:
         pending.clear()
-        pending[request_id]=Proposal(url,str(path),digest,ctx,a.h['crmId'],r['docId'],version(r),epoch,remark)
+        pending[request_id]=item
     return info
 
 
@@ -139,7 +142,12 @@ def commit(request_id, user_reply, decision):
     # 不要求固定肯定词。宿主误标为 confirm 时，额外拦截明显的疑问、拒绝和暂缓指令。
     check(not re.search(r'[?？]|取消|先别|不要|别传|不传|不行|不可以|不同意|不确认|暂停|等等|等一下|等会|稍后|再说|换一|是否|吗[。！!\s]*$|\b(no|wait|cancel|stop)\b',user_reply,re.I),
           '回复包含疑问或保留意见，未上传。请澄清后重新预检')
+    return _submit_version(item)
+
+
+def _submit_version(item):
     check(item.generation==auth.generation(),'登录已切换或退出，请重新预检')
+    check(item.remark==operation_log(item.remark),'操作日志格式已更新，请重新预检')
     a,r=resolve(item.url)
     check(a.h['crmId']==item.account and r['docId']==item.document and
           context(a,r['parentId'])==item.context,'账号、项目、路径或文件已变化，请重新预检')

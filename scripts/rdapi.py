@@ -123,12 +123,18 @@ class UploadBlocked(ValueError):
                             message=message, **details)
 
 
-def operation_log(remark, cli, *, new=False):
+OPERATION_LOG_LIMIT = 50
+
+
+def operation_log(remark, *, new=False):
     import re
     check(isinstance(remark,str), "操作日志需为文本")
     text = " ".join(remark.split())
-    text = re.sub(r"^(?:【Rongda-(?:CLI|MCP)】\s*)+", "", text, flags=re.I)
-    return ("【Rongda-CLI】" if cli else "【Rongda-MCP】") + (text or ("新增文件" if new else "上传修订稿"))
+    text = re.sub(r"^(?:【Rongda[- ](?:CLI|MCP)】\s*)+", "", text, flags=re.I)
+    units = len(text.encode("utf-16-le")) // 2
+    check(units <= OPERATION_LOG_LIMIT,
+          f"操作日志超过 {OPERATION_LOG_LIMIT} 字（当前 {units}，部分表情计 2 字），请精简后重新预检")
+    return text or ("新增文件" if new else "上传修订稿")
 
 
 def stage(a,path,source):

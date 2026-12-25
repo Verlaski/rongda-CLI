@@ -19,13 +19,14 @@ def register(commands):
     for op in ("search", "tree", "stat", "locate", "paper", *RECORDS, *ACTIONS):
         cmd = commands.add_parser(
             op,
-            description="只生成预检，等待用户另行确认。"
+            description="首次上传用 --submit 直接提交，否则仅预检。" if op == "upload" else "只生成预检，等待用户另行确认。"
             if op in ACTIONS
             else "只读查询。",
         )
         scope(cmd)
         if op == "upload":
-            cmd.add_argument("--remark",default="",help="文件版本操作日志正文，目录上传共用")
+            cmd.add_argument("--submit",action="store_true",help="自动预检通过即上传")
+            cmd.add_argument("--remark",default="",help="文件版本操作日志正文，最多 50 字，目录上传共用")
         if op == "search":
             cmd.add_argument("name", nargs="?", default="", help="文件名关键词")
             for flag, desc in [
@@ -77,8 +78,9 @@ def register(commands):
             cmd.add_argument(
                 "value", help="本地绝对路径、新名称、备注文字、备注 ID 或历史版本 V1"
             )
-    batch = commands.add_parser("upload-many",help="同项目多文件统一预检，确认一次后并行上传")
+    batch = commands.add_parser("upload-many",help="同项目多文件统一预检，通过后用 --submit 并行上传")
     scope(batch)
+    batch.add_argument("--submit",action="store_true",help="整批检查通过即上传")
     batch.add_argument("manifest",help="JSON 数组或 @本机清单路径，每项 local_file 加 target_folder 或 file_address")
     cmd = commands.add_parser("readonly")
     cmd.add_argument("address")
@@ -156,7 +158,7 @@ def run(a):
         value=a.manifest
         if value.startswith("@"):
             value=Path(value[1:]).read_text(encoding="utf-8-sig")
-        return changes.prepare(org,pid,op,value=json.loads(value),channel="cli")
+        return changes.prepare(org,pid,op,value=json.loads(value),channel="cli",submit=a.submit)
     check(op in changes.ACTIONS, "未知命令")
     import review
 
@@ -168,5 +170,5 @@ def run(a):
         getattr(a, "entry", 0),
         getattr(a, "dest_folder", getattr(a, "parent", 0)),
         getattr(a, "value", ""),
-        channel="cli",remark=getattr(a,"remark",""),
+        channel="cli",submit=getattr(a,"submit",False),remark=getattr(a,"remark",""),
     )
