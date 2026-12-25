@@ -1,7 +1,7 @@
 import platform_store as store
 from typing import Annotated,Any,Literal
 from pydantic import BaseModel, ConfigDict, Field
-from rdapi import API,pick,summary,check,auth
+from rdapi import API,pick,summary,check,auth,OPERATION_LOG_LIMIT
 from control import address,context,states,resolve,live,proposal,commit,lock
 import tempfile,io,base64,secrets
 import service
@@ -182,7 +182,7 @@ def download_address(file_address:Address,destination:Destination='',
     return service.download_address(file_address, destination, recent, versions)
 
 Submit=Annotated[bool,Field(strict=True,description="用户明确要求上传时传 true，自动预检通过即提交。仅查看预检时传 false。")]
-Remark=Annotated[str,Field(description="最多 50 字，简短说明主要更新内容，不加工具前缀，显示在文件版本的操作日志中。")]
+Remark=Annotated[str,Field(max_length=OPERATION_LOG_LIMIT,description=f"最多 {OPERATION_LOG_LIMIT} 字，简短说明主要更新内容，不加工具前缀，显示在文件版本的操作日志中。")]
 
 @app.tool(annotations=write,title="荣大智慧云 · 上传新版本",meta=UI)
 def upload_new_version(file_address:Address,local_file:Annotated[str, Field(description="拟上传的本机文件绝对路径，包含文件名，扩展名须与线上文件相同。保留线上原名。")],remark:Remark="",submit:Submit=False)->dict[str,Any]:
