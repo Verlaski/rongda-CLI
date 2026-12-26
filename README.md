@@ -1,10 +1,23 @@
+<div align="center">
+
+<img src="./banner.svg" width="100%" alt="Rongda · MCP + CLI">
+
+</div>
+
 # Rongda Agent · 荣大智慧云文档助手
 
 用 AI 修改荣大里的文件，通常要先找原稿、确认有没有人占用、下载到本地，改完再找回原目录上传，最后检查版本号和锁状态。
 
 **有了 Rongda Agent，你可以在 AI 助手里直接修改荣大云端的项目文档。** 你指定文件、修改依据和是否回传，AI 助手负责改稿，Rongda Agent 负责取回原件、管理本地编辑锁、上传新版本并核验结果。也可以单独查资料、下载文件或核对历史版本。
 
+<div align="center">
+
 [![下载 Rongda Agent v1.5.14](https://img.shields.io/badge/下载-v1.5.14-1665D8?style=for-the-badge&logo=github)](https://github.com/Verlaski/rongda-agent/releases/download/v1.5.14/rongda-agent-1.5.14.zip)
+[![License Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-2563EB?style=for-the-badge)](./LICENSE)
+![Python 3.11 / 3.12](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Windows 和 macOS](https://img.shields.io/badge/Windows-macOS-087F79?style=for-the-badge)
+
+</div>
 
 [开始使用](#开始使用) · [本次更新](https://github.com/Verlaski/rongda-agent/releases/tag/v1.5.14) · [客户端功能对照](./docs/USER_GUIDE.md#客户端功能对照) · [终端安装](#终端安装)
 
