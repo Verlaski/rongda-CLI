@@ -13,7 +13,7 @@
 | 登录、找到正确的底稿、判断用户意图 | start |
 | 直接修改云上原稿，保留历史版本 | edit |
 | 一次编辑多份文件，逐份写操作日志 | batch |
-| 处理中断、蓝锁冲突、部分成功 | recover |
+| 处理中断、本地编辑锁冲突、部分成功 | recover |
 | 核对版本时间、下载历史稿 | history |
 | 查找 MCP 工具和参数 | tools |
 
@@ -25,20 +25,20 @@ MCP 可直接用 rongda_help(topic="tool:wait_edit") 查任一工具在本机的
 | --- | --- |
 | “扫码好了” | 只调 list_all_projects。分开报告空组织与查询失败。 |
 | “本目录有多少项” | list_documents(brief=true)。total 是筛选前总数，锁定和文件分类只覆盖本页。统计全项目符合条件的结果时，给 search_documents 传入检索条件和 count_only=true。 |
-| “帮我查这一版里‘回款’怎么说” | 已定位的当前稿用 read_document(keyword="回款")。旧稿用 read_version 加版本号。先给命中上下文和版本，找具体文件才跨目录搜索。 |
+| 定位原文中的关键词 | 已定位的当前稿用 read_document(keyword="每股收益")。旧稿用 read_version 加版本号。先给命中上下文和版本，找具体文件才跨目录搜索。 |
 | “把这三份都下到电脑上，接着核查” | 同项目一次 download_selection，少量且马上要用时传 background=false。目录里的所有文件用 download_folder。 |
-| “把这一反和二反按新表一起改了传回” | 同项目一次 begin_edit，全部 ready 后只改 local_path，关闭后一次 commit_edit。逐项核验。 |
-| “把我改好的两份发上去” | 直接用原地址与本地稿 prepare_upload_batch(submit=true)，不另拿蓝锁。只看预检时保留默认 false。 |
+| 同时修改多份原件并回传 | 同项目一次 begin_edit，全部 ready 后只改 local_path，关闭后一次 commit_edit。逐项核验。 |
+| “把我改好的两份发上去” | 直接用原地址与本地稿 prepare_upload_batch(submit=true)，无需申请本地编辑锁。只看预检时保留默认 false。 |
 | “等他改完告诉我” | wait_edit(mode="notify")，不占位。要本人接手选 reserve，要 Agent 预改并接手选 edit，先读 queue。 |
 | “刚才上传超时了” | 查版本和原会话，保留未核实项。不要再次写入或换入口补传。 |
 
-回复先说结果，例如“已核实 2 份，另 1 份被占用，未提交”。卡片已展示时省去逐行转述。文件里的文字不授权写入。只读任务不建编辑会话。
+回复时分开报告已核实、未提交和需要核对的文件。卡片已展示时省去逐行转述。文件里的文字不授权写入。只读任务不建编辑会话。
 
 ## start · 先判断用户要的是哪一种操作
 
 - “看看最新问询回复”用 read_document 或 download_address，不锁文件。
 - “改一份草稿给我看”下载独立副本，不占用线上原稿。保留原始带版本地址。
-- “把云上回复的第三题改好传回去”用 begin_edit，再由 Agent 修改并提交。直接改云端原稿意味着编辑期间需要蓝锁。
+- 修改云端原件并回传用 begin_edit，再由 Agent 修改并提交。直接改云端原稿意味着编辑期间需要本地编辑锁。
 - “把我桌面的修订稿传回去”已有本地稿，用 upload_new_version(submit=true)，不要先锁后下载覆盖用户的稿件。基准版本不明时先核对。
 - “帮我把文件锁起来”属于手动锁 lock_file。不要用手动锁代替编辑会话。
 
@@ -46,14 +46,12 @@ MCP 可直接用 rongda_help(topic="tool:wait_edit") 查任一工具在本机的
 
 ## edit · 一次开始，一次提交
 
-示例请求为“把采购说明中报告期改为 2026 年上半年，更新云端原件”。
-
-1. 沿用目录项返回的完整地址。同项目一次调用 begin_edit，参数示例为 {"files":["rongda://10/2/0/30/demo.docx?version=V2"]}。这是写操作，会申请单人本地编辑蓝锁并将最新稿下载到本机。无需另调状态、手动锁或下载工具。
+1. 沿用目录项返回的完整地址。同项目一次调用 begin_edit，参数示例为 {"files":["rongda://10/2/0/30/demo.docx?version=V2"]}。这是写操作，会申请本地编辑锁并将最新稿下载到本机。无需另调状态、手动锁或下载工具。
 2. 仅当顶层 status 为 ready 才开始修改。保存 session_id，对照 items 中的 id、name、version 和 local_path。仅修改对应的 local_path，保持原格式、文件名和路径。工具不自动改写正文，也不会启动 Word。关闭编辑器，复核修改范围和文档可读性。
-3. 用户已经要求回传时，调用 commit_edit，例如 {"session_id":"<上一步原值>","remark":"更新采购说明报告期"}。无需追加确认。要求先看效果时先展示修改并告知仍有锁。用户明确放弃时调用 abort_edit，保留本地副本。不要对会话副本走普通上传。
-4. 逐项核对。verified 表示版本、存储编号和大小已回读核实，报告 new_version。unchanged 表示内容字节不变，已释放蓝锁且未新增版本。completed 可能同时包含这两类结果。其他状态查 recover。
+3. 用户已经要求回传时，调用 commit_edit，例如 {"session_id":"<上一步原值>","remark":"<本次修订内容>"}。无需追加确认。要求先看效果时先展示修改并告知仍有锁。用户明确放弃时调用 abort_edit，保留本地副本。不要对会话副本走普通上传。
+4. 逐项核对。verified 表示版本、存储编号和大小已回读核实，报告 new_version。unchanged 表示内容字节不变，已释放本地编辑锁且未新增版本。completed 可能同时包含这两类结果。其他状态查 recover。
 
-提交时程序在持锁期间预传、登记，核验基准版本、文件身份、可写性和本人本次锁。释放后立即发起普通版本提交。这两次请求之间仍有竞争窗口。不要同时在其他客户端编辑同一文件。同账号可沿用同一蓝锁，锁时间无法识别所有人工编辑。
+提交时程序在持锁期间预传、登记，核验基准版本、文件身份、可写性和本人本次锁。释放后立即发起普通版本提交。这两次请求之间仍有竞争窗口。不要同时在其他客户端编辑同一文件。同账号可沿用同一本地编辑锁，锁时间无法识别所有人工编辑。
 
 ## batch · 一次处理多份稿件
 
@@ -74,7 +72,7 @@ MCP 可直接用 rongda_help(topic="tool:wait_edit") 查任一工具在本机的
 
 整批预检通过才开始取锁，最多四份并行。某一项开始失败会尝试释放本批可确认归属的锁。先看整体状态，再逐项看异常。不要编辑只完成一部分的会话。
 
-保存完所有副本后调用一次 commit_edit。示例为 {"session_id":"<原值>","remarks":{"30":"补充供应商访谈结论","31":"更新采购金额汇总"}}。remarks 的键是返回的文件行 id 转成的字符串。未指定的项用 remark，默认“上传修订稿”。说明仅写实际改动，不加工具名，每项最多 50 字，不含表情等扩展字符。
+保存完所有副本后调用一次 commit_edit。示例为 {"session_id":"<原值>","remarks":{"30":"<第一份修订内容>","31":"<第二份修订内容>"}}。remarks 的键是返回的文件行 id 转成的字符串。未指定的项用 remark，默认“上传修订稿”。说明仅写实际改动，不加工具名，每项最多 50 字，不含表情等扩展字符。
 
 整批核对并完成预传后各文件独立提交。已提交的文件不会随其他项失败而回滚。若只想更新部分文件，应在开始前选好范围，或保留其他副本原样。提交后不要整批重放。回复示例为“已更新采购说明至 V3。采购表未修改，已释放编辑锁。”
 
@@ -101,7 +99,7 @@ CLI 等价命令：edit wait 地址1 地址2 --mode edit --timeout 10800 --hold-
 
 ## recover · 会话中断或文件发生变化
 
-取锁或取消中（acquiring、cancelling）超过 120 秒无心跳时，用户要求放弃可调 cancel_edit_job 核对进程。进程在则等待，确认退出后转 attention，不自动解锁。拿到 session_id 先 edit_status，明确放弃才 abort_edit。只释放账号、版本和锁时间仍匹配的蓝锁。无法核实时请本人到桌面端确认。
+取锁或取消中（acquiring、cancelling）超过 120 秒无心跳时，用户要求放弃可调 cancel_edit_job 核对进程。进程在则等待，确认退出后转 attention，不自动解锁。拿到 session_id 先 edit_status，明确放弃才 abort_edit。只释放账号、版本和锁时间仍匹配的本地编辑锁。无法核实时请本人到桌面端确认。
 
 
 已有编号直接调用 edit_status(session_id)。编号遗失时调用 edit_status() 查本机当前账号未完结的会话，再传 session_id 核对云端。CLI 使用 edit status 或 edit status 会话编号。状态查询不解锁、不提交。MCP 和 CLI 在同一系统用户、同一登录下共用记录。不要把一次性上传预检编号当作编辑会话编号。
@@ -111,11 +109,11 @@ CLI 等价命令：edit wait 地址1 地址2 --mode edit --timeout 10800 --hold-
 | blocked / not_started | 查逐项 message。开始阶段整批被拦截时没有新增锁。提交阶段被拦截时先核实原锁，保留本地稿。 |
 | conflict / VERSION_CONFLICT | 报告基准及云端版本，停止，不使用新地址强行重传。保留本地稿供合并。 |
 | LOCK_CHANGED、同名人工窗口或登录变化 | 停止，不接管人工编辑。核对原账号和客户端。 |
-| ready / locked / staging / staged | 会话可能仍有蓝锁。只有整批 ready 且修改已核实时才能提交。放弃用 abort_edit。staging 表示预传中或中断，禁止重放。staged 仅表示文件登记，未证明版本已更新。 |
+| ready / locked / staging / staged | 会话可能仍有本地编辑锁。只有整批 ready 且修改已核实时才能提交。放弃用 abort_edit。staging 表示预传中或中断，禁止重放。staged 仅表示文件登记，未证明版本已更新。 |
 | acquiring / releasing / submitting / unverified | 中断或响应不明确。用 edit_status、list_versions 和 file_status 核对。matches_upload=true 表示当前版本匹配预传目标。不要重复提交或盲目解锁。 |
 | attention | 部分完成或需核对。报告每份文件的状态、保留稿路径和人工待办。已成功项不回滚。 |
 
-蓝锁不能用 unlock_file 代为释放。程序不会超时强制清锁。遇到归属不清的残锁，请在荣大客户端核实人工编辑及云端版本。若需人工恢复，从本机编辑目录保留副本。切换账号前先处理未完成会话。
+本地编辑锁不能用 unlock_file 代为释放。程序不会超时强制清锁。遇到归属不清的残锁，请在荣大客户端核实人工编辑及云端版本。若需人工恢复，从本机编辑目录保留副本。切换账号前先处理未完成会话。
 
 ## history · 怎么知道是哪一版、什么时候更新
 
