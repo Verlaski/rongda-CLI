@@ -38,6 +38,7 @@ def register(commands):
                 cmd.add_argument("--" + flag, default="", help=desc)
             cmd.add_argument("--kind", choices=TYPES, default="")
             cmd.add_argument("--count", action="store_true")
+            cmd.add_argument("--brief-path", action="store_true", help="保留父目录编号，跳过查询完整路径")
             paging(cmd, 0)
         if op in ("tree", "search", "paper", "upload", "mkdir", "mkdirs"):
             cmd.add_argument(
@@ -80,6 +81,7 @@ def register(commands):
             )
     batch = commands.add_parser("upload-many",help="同项目多文件统一预检，通过后用 --submit 并行上传")
     scope(batch)
+    batch.add_argument("--brief",action="store_true",help="只精简成功回执，完整保留异常")
     batch.add_argument("--submit",action="store_true",help="整批检查通过即上传")
     batch.add_argument("manifest",help="JSON 数组或 @本机清单路径，每项 local_file 加 target_folder 或 file_address")
     cmd = commands.add_parser("readonly")
@@ -95,6 +97,7 @@ def register(commands):
             "addresses", nargs="+", help="同一项目的完整 rongda:// 文件地址"
         )
         if op == "download-many":
+            cmd.add_argument("--brief", action="store_true",help="成功返回目录和各文件相对路径")
             cmd.add_argument("--background", action="store_true")
             cmd.add_argument("--dest", default="")
     cmd = commands.add_parser("jobs")
@@ -133,6 +136,7 @@ def run(a):
             a.page,
             a.size,
             a.count,
+            include_path=not a.brief_path,
         )
     if op == "tree":
         return docs.tree(org, pid, a.parent, a.depth)
@@ -151,18 +155,14 @@ def run(a):
             getattr(a, "keyword", ""),
         )
     if op == "upload-many":
-        import json, review
+        import json
         from pathlib import Path
-        review.invalidate()
-        changes.invalidate("cli")
+        nonce=changes.reserve("cli")
         value=a.manifest
         if value.startswith("@"):
             value=Path(value[1:]).read_text(encoding="utf-8-sig")
-        return changes.prepare(org,pid,op,value=json.loads(value),channel="cli",submit=a.submit)
+        return changes.prepare(org,pid,op,value=json.loads(value),channel="cli",submit=a.submit,reservation=nonce)
     check(op in changes.ACTIONS, "未知命令")
-    import review
-
-    review.invalidate()
     return changes.prepare(
         org,
         pid,

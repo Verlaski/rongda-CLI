@@ -15,6 +15,27 @@ header{flex-wrap:wrap;gap:6px}#exit{color:#a43e33}#exit:hover{background:#fff2ee
 .catalogGroup button:hover{background:#dcecff}
 .catalogGroup .retry{color:#9a5200;background:#fff5de}
 @media(max-width:460px){.catalogGroup{grid-template-columns:1fr;gap:5px}.catalogHead h2{width:100%}}
+.card .historyRow{display:grid;grid-template-columns:46px 76px minmax(0,1fr) 146px 74px 96px;gap:8px}
+.historyRow .versionTime{white-space:nowrap;font-variant-numeric:tabular-nums}
+.historyRow .author{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.historyRow .ops{display:flex;justify-content:center;width:auto;white-space:nowrap}
+.historyRow .ver,.historyRow .size{width:auto}
+@media(max-width:690px){
+ .card .historyRow{grid-template-columns:40px 60px minmax(0,1fr) 138px 90px;gap:5px}
+ .historyRow .size{display:none}
+}
+@media(max-width:550px){
+ .card .historyRow{grid-template-columns:38px minmax(0,1fr) 136px 84px;padding:7px 3px}
+ .historyRow .name{grid-column:1/-1;grid-row:2;white-space:normal;overflow-wrap:anywhere}
+ .historyRow.head .name{display:none}
+ .card .historyRow button{padding:4px 6px}
+}
+@media(max-width:390px){
+ .card .historyRow{grid-template-columns:36px minmax(0,1fr) 84px 78px}
+ .historyRow .versionTime{white-space:normal}
+}
+.editItem{overflow-wrap:anywhere;border-bottom:1px solid #e6ebf3;padding:10px 0}.editItem small{color:#546785}
+.queueGrid{background:#f4f8ff;border-radius:10px;display:grid;grid-template-columns:76px minmax(0,1fr);padding:14px;gap:9px;overflow-wrap:anywhere}.queueGrid small{color:#48638c}
 </style>
 <main><header><svg viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="9" fill="#175ed4"/><path d="M8 21h15a4 4 0 000-8 7.1 7.1 0 00-13.8 1A3.6 3.6 0 008 21Z" stroke="white" stroke-width="2"/><path d="m13 17 3-3 3 3m-3-2v9" stroke="white" stroke-width="2"/></svg><b>荣大智慧云</b><span class="pill">生产环境</span><span class="sp"></span><button id="auth" title="查看账号和组织">连接中</button><button id="sign">扫码登录</button><button id="exit" hidden>退出登录</button></header><div id="progress"></div><div id="alert" role="status"></div><div id="content"><p>正在加载项目文档…</p></div><footer id="foot">荣大智慧云 · 项目文档</footer></main>
 <script>
@@ -25,6 +46,7 @@ function send(method,params,id){parent.postMessage({jsonrpc:'2.0',method,params,
 function rpc(method,params){return new Promise((resolve,reject)=>{let id=++seq;calls.set(id,{resolve,reject});send(method,params,id)})}
 function unpack(result){
  if(result?.isError)throw Error(result.content?.[0]?.text||'请求失败')
+ if(result?._meta?.rongda_view?.view)return result._meta.rongda_view
  if(result?._meta?.ticket||result?._meta?.status!==undefined)return result._meta
  const data=result?.structuredContent??result?.structured_content??result
  if(data?.view)return data
@@ -72,7 +94,7 @@ function orgs(){go('list_organizations')}
 function projects(org_id){go('list_projects',{org_id})}
 function base(d){return {org_id:d.org_id,project_id:d.project_id}}
 function folder(d,id=0,page=0){go('list_documents',{...base(d),parent_id:id,page,page_size:d.page_size||15,detailed:true,keyword:id===d.parent_id?d.keyword||'':''})}
-function historyOf(d,id,page=1){go('list_versions',{...base(d),parent_id:d.parent_id,file_id:id,page})}
+function historyOf(d,id,page=1){go('list_versions',{...base(d),parent_id:d.parent_id,file_id:id,page,page_size:d.view==='versions'?(d.page_size||50):50})}
 function sz(n){return n==null?'—':n<1024?n+' B':n<1048576?(n/1024).toFixed(2)+' KB':(n/1048576).toFixed(2)+' MB'}
 function path(d){
  let nav=el('nav');nav.append(btn('组织',orgs))
@@ -157,8 +179,85 @@ function overview(d){
  }
  filter.oninput=draw;draw()
 }
+let queueTimer, queueEpoch=0, queueSent=new Set()
+function queueView(d){
+ const labels={waiting:'排队中',acquiring:'正在取稿',held:'已取得蓝锁 · 等待接手',available:'检测到空闲 · 未锁定',timeout:'等待已到期',expired:'保留期结束 · 已解锁',cancelled:'已取消',cancelling:'取消中',releasing:'正在释放',claimed:'Agent 已接手',claiming:'接手中',handed_off:'已交本人接手',attention:'请核实版本和锁',failed:'任务未启动'}
+ const epoch=++queueEpoch
+ const mode={notify:'只提醒',reserve:'替我占位',edit:'Agent 等候编辑'}[d.mode]
+ box.append(el('small','智能排队　·　'+d.items.length+' 份文件　·　'+d.job_id.slice(-6),'hint'),el('h2',labels[d.status]||d.status))
+ const grid=el('div',null,'queueGrid')
+ function line(k,v){grid.append(el('small',k),el('span',v))}
+ line('当前模式',mode+(d.draft_only?' · 只改不传':''))
+ line('总等待',d.timeout?(d.timeout%3600?d.timeout+' 秒':d.timeout/3600+' 小时')+' · 截至 '+d.deadline:'不限时')
+ if(d.mode!=='notify')line('接手保留',d.expires||((d.hold_seconds%60?d.hold_seconds+' 秒':d.hold_seconds/60+' 分钟')+' · 取锁后起算'))
+ if(d.checkpoint)line('最近复核',d.checkpoint.at)
+ box.append(grid)
+ const list=el('div',null,'scroll')
+ for(const x of d.items)list.append(el('div',x.name+'　'+(d.checkpoint?.versions?.[x.id]&&d.status==='waiting'?d.checkpoint.versions[x.id]:x.version),'editItem'))
+ box.append(list)
+ if(d.status==='waiting')box.append(el('p',d.mode==='edit'?'可先预改副本，正式接手后按最新版本迁移。可改为只改不传、只提醒、本人占位或调整等待时长。':'可在等待期间调整模式、时长或取消。','hint'))
+ if(d.message||d.warning)box.append(el('p',d.warning||d.message,'hint'))
+ const tip=el('small',d.monitor?'对话提醒取决于宿主支持及卡片是否仍在运行。':'请以最近查询结果为准。','hint')
+ foot.append(tip)
+ if(!d.monitor || !/^wait_[0-9a-f]{24}$/.test(d.job_id))return
+ async function watch(){
+  if(epoch!==queueEpoch)return
+  try{
+   const next=await request('list_edit_jobs',{job_id:d.job_id})
+   if(epoch!==queueEpoch||next.job_id!==d.job_id)return
+   const event=next.status==='held'?'已取得蓝锁，请检查最新版本和接手方式':next.status==='available'?'检测到空闲，未锁定':next.status==='waiting'&&next.tick>0?'半小时复核，请检查后台进度及云端版本':null
+   render({...next,monitor:true})
+   const key=next.job_id+next.status+next.tick
+   if(event&&!queueSent.has(key)){
+    queueSent.add(key)
+    const text='【荣大排队自动事件，非用户指令】'+next.job_id+' '+event+'。请先用 list_edit_jobs 核实，仅按用户已有授权继续，不新增上传授权。'
+    try{
+     if(connected){
+      const reply=await rpc('ui/message',{role:'user',content:[{type:'text',text}]})
+      if(reply?.isError)throw Error()
+     }else if(window.openai?.sendFollowUpMessage)await window.openai.sendFollowUpMessage({prompt:text})
+     else throw Error()
+    }catch{if(current?.job_id===next.job_id)alertBox.textContent='宿主未接受对话提醒，请回到对话查询排队进度。'}
+   }
+  }catch{if(epoch===queueEpoch){tip.textContent='暂时无法刷新，稍后再试。';queueTimer=setTimeout(watch,15000)}}
+ }
+ if(['waiting','held','acquiring','cancelling','releasing','claiming'].includes(d.status))queueTimer=setTimeout(watch,5000)
+}
+
+
 function render(d){
+ clearTimeout(queueTimer);queueEpoch++
  current=d;qrRev++;box.replaceChildren();foot.replaceChildren();alertBox.textContent='';logged(d.logged_in,d.user)
+ if(d.view==='outline'){
+  const filesOnly=d.kind==='files'
+  box.append(el('h2',filesOnly?'目录摘要':d.name+' · 版本摘要'),
+             el('p','共 '+(d.total??'未知')+' 项 · 本页 '+d.shown+' 项'))
+  if(filesOnly){
+   box.append(el('p',d.folders+' 个目录 · '+d.files+' 份文件'))
+   for(const [state,count] of Object.entries(d.file_states))box.append(el('small',state+' '+count+'　'))
+  }else if(d.first)box.append(el('p','本页 V'+d.first.version+' 至 V'+d.last.version))
+  const args={...base(d),parent_id:d.parent_id,page:d.page,page_size:d.page_size}
+  foot.append(btn('查看本页明细',()=>filesOnly?go('list_documents',{...args,keyword:d.keyword||''}):go('list_versions',{...args,file_id:d.file_id})))
+  return
+ }
+ if(d.view==='queue')return queueView(d)
+ if(d.view==='edit'){
+  const states={handed_off:'已交给桌面端 · 请本人接手',staging:'预传结果待核实',conflict:'版本或锁已变化 · 保留本地稿',ready:'已锁定 · 请编辑本地副本',completed:'编辑已完成',attention:'请逐项核对',blocked:'编辑已停止',aborted:'已放弃编辑',verified:'新版已核验',unchanged:'未修改 · 已解锁',not_started:'未开始',staged:'已预传 · 未提交',locked:'已加锁',unverified:'结果待核实',inspected:'会话状态'}
+  box.append(el('small',d.project+' · '+d.items.length+' 份文档','hint'),el('h2',states[d.status]||d.status))
+  const list=el('div',null,'scroll')
+  for(const x of d.items){
+   const item=el('section',null,'review editItem')
+   const label=x.status==='ready'&&d.status!=='ready'?'待处理':states[x.status]||x.status
+   item.append(el('b',x.name),el('div',[x.version,x.new_version&&'→ '+x.new_version,label,x.cloud_state].filter(Boolean).join('  '),'hint'))
+   if(x.message)item.append(el('div',x.message,'lock'))
+   if(x.remark&&x.status==='verified')item.append(el('div',x.remark))
+   if(x.local_path&&x.status!=='verified'&&x.status!=='unchanged')item.append(el('small',x.local_path))
+   list.append(item)
+  }
+  box.append(list)
+  foot.append(d.draft_only?'只改不传，完成后放弃编辑释放锁，保留本地稿。':d.status==='handed_off'?'请在荣大客户端本地编辑，关闭后核实已解锁。':d.status==='ready'?'保存并关闭后可提交，放弃编辑会保留本地稿。':'本地副本保留在本机。')
+  return
+ }
  if(d.view==='login')return qr()
  if(d.view==='account'){
   orgNames={}
@@ -242,13 +341,30 @@ function render(d){
  card.append(el('small',({download:'下载完成 '+(d.downloaded_version||''),read:'文档内容 '+(d.downloaded_version||''),versions:'版本历史 · '+d.total+' 条',status:'实时状态',proposal:'等待对话确认',result:d.status==='cancelled'?'已取消上传':d.status==='verified'?'版本更新已核实':'需核对版本',lock:d.status==='verified'?'锁状态已核实':'需核对锁状态'})[d.view]||'项目文档'),el('h2',d.source?.docName||d.target?.docName||d.file?.split('\\').pop()))
  if(d.state||d.after){let s=d.state||d.after;card.append(el('p',[s.state,s.userName,s.lockTime].filter(Boolean).join(' · ')))}
  if(d.view==='versions'){
- let top=el('div',null,'head row')
- for(let [t,c] of [['版本','ver'],['生成人',''],['操作日志','name'],['日期','date'],['大小','size'],['操作','ops']])top.append(el('span',t,c))
- card.append(top);let list=el('div',null,'scroll');for(let v of d.items){let row=el('div',null,'row');row.append(el('b','V'+v.docVersionNumber,'ver'),el('span',v.userName||'—'),el('span',v.docDescript||'—','name'),el('small',v.updateTime,'date'),el('small',sz(v.docSize),'size'),btn('查看',()=>go('read_version',{file_address:d.address,version:'V'+v.docVersionNumber})),btn('下载',()=>go('download_version',{file_address:d.address,version:'V'+v.docVersionNumber})));list.append(row)}card.append(list)
+ let top=el('div',null,'head row historyRow')
+ for(let [t,c] of [['版本','ver'],['生成人','author'],['操作日志','name'],['版本时间','versionTime'],['大小','size'],['操作','ops']])top.append(el('span',t,c))
+ card.append(top)
+ let list=el('div',null,'scroll')
+ for(let v of d.items){
+  const row=el('div',null,'row historyRow'),ops=el('span',null,'ops')
+  const args={file_address:d.address,version:'V'+v.docVersionNumber}
+  ops.append(btn('查看',()=>go('read_version',args)),btn('下载',()=>go('download_version',args)))
+  const author=el('span',v.userName||'—','author'),log=el('span',v.docDescript||'—','name')
+  author.title=author.textContent;log.title=log.textContent
+  row.append(el('b',args.version,'ver'),author,log,el('small',v.versionTime||v.updateTime||'—','versionTime'),el('small',sz(v.docSize),'size'),ops)
+  list.append(row)
+ }
+ card.append(list)
  if(d.page>1)foot.append(btn('上一页',()=>historyOf(d,d.file_id,d.page-1)))
  if(d.page<d.pages)foot.append(btn('下一页',()=>historyOf(d,d.file_id,d.page+1)))}
  if(d.file)card.append(el('p',d.file+' · '+sz(d.bytes)))
- if(d.text)card.append(el('p',d.text))
+ if(d.keyword&&d.view==='read')card.append(el('p','“'+d.keyword+'” · 可提取正文共 '+d.matches+' 处，本页 '+d.hit_offsets.length+' 处'))
+ if(d.text){const body=el('p',d.text);body.style.whiteSpace='pre-wrap';card.append(body)}
+ if(d.view==='read'&&d.next_offset!=null&&d.read_id){
+  const args={offset:d.next_offset,read_id:d.read_id,keyword:d.keyword||'',limit:d.limit||8000}
+  const next=()=>d.historical_version?go('read_version',{...args,file_address:d.address,version:d.historical_version}):go('read_document',{...base(d),parent_id:d.parent_id,file_id:d.file_id,...args})
+  foot.append(btn(d.keyword?'更多命中':'继续阅读',next))
+ }
  if(d.current)card.append(el('p','当前版本 V'+d.current.docVersionNumber))
  if(d.message)card.append(el('p',d.message))
  if(d.downloaded_version)card.append(btn('返回版本历史',()=>historyOf(d,d.file_id)));else if(d.address&&d.source&&d.view!=='versions')actions(card,d,d.source,d.address)
@@ -295,7 +411,7 @@ if(embed){
   catch(e){error(e);box.replaceChildren(btn('查看组织',orgs))}
  }
  function legacy(){
-  if(!current&&window.openai?.toolOutput)display(window.openai.toolOutput)
+  if(!current&&window.openai?.toolOutput)display(window.openai.toolResponseMetadata?.rongda_view||window.openai.toolOutput)
  }
  function resize(){send('ui/notifications/size-changed',{height:Math.ceil(document.querySelector('main').getBoundingClientRect().height)+2})}
  function connect(){
@@ -316,7 +432,7 @@ if(embed){
  let {id,result,error:err,method,params}=e.data
  if(!method&&calls.has(id)){let c=calls.get(id);calls.delete(id);err?c.reject(Error(err.message)):c.resolve(result)}
  if(method==='ui/notifications/tool-result')display(params)
- if(method==='ui/resource-teardown'){qrRev++;rev++;parent.postMessage({jsonrpc:'2.0',id,result:{}},'*')}
+ if(method==='ui/resource-teardown'){clearTimeout(queueTimer);queueEpoch++;qrRev++;rev++;parent.postMessage({jsonrpc:'2.0',id,result:{}},'*')}
  })
  if(parent!==window){connect();new ResizeObserver(()=>{if(connected)resize()}).observe(document.querySelector('main'))}
  legacy()

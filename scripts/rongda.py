@@ -32,13 +32,15 @@ def number(value):
     return n
 
 
-INTRO = """荣大智慧云 · rongda-cli 1.5.10
+INTRO = """荣大智慧云 · rongda-cli 1.5.14
 让 Agent 直接接入荣大智慧云，自动下载项目文档、为云端已有文件上传新版本。新版本替换当前版，保留历史记录。明确要求上传时自动检查，通过即提交，遇锁定或版本变化则停止。"""
 
 GUIDE = """登录后可以直接这样说：
 
 | 功能 | 示例 |
 | --- | --- |
+| 智能排队 | 等同事改完，你先在副本上改，拿到新稿再迁移，先不传。 |
+| 蓝锁编辑 | 把云端这两份文档的标题修正后传回，保留历史版本。 |
 | 查看所属组织 | 我有哪些组织？ |
 | 查询项目和目录 | 列出某个组织的项目，打开指定项目的根目录。 |
 | 项目搜索 | 查询整个项目中名称或正文包含关键词的文档。 |
@@ -88,6 +90,35 @@ def parser():
     cmds.add_parser("doctor").add_argument("--online",nargs=2,type=number,metavar=("ORG","PROJECT"),help="只读验证指定项目的查询接口")
     for name in ("login","orgs","logout","switch_account","help","start"):
         cmds.add_parser(name)
+    cmds.add_parser("manual", help="离线帮助，传 index 查看主题").add_argument("topic",nargs="?",default="index")
+    edit=cmds.add_parser("edit",help="云端原稿蓝锁编辑，详见 manual edit")
+    verbs=edit.add_subparsers(dest="verb",required=True)
+    wait=verbs.add_parser("wait",help="排队等全部空闲；详见 manual queue")
+    wait.add_argument("files",nargs="+")
+    wait.add_argument("--mode",choices=["notify","reserve","edit"],default="edit",help="只提醒、本人占位、Agent 编辑")
+    wait.add_argument("--timeout",type=int,default=10800,help="等待秒数，0 无限")
+    wait.add_argument("--hold-seconds",type=int,default=600,help="保留秒数，到期尝试释放未接手的锁")
+    wait.add_argument("--draft-only",action="store_true",help="仅改稿，禁止会话上传")
+    verbs.add_parser("draft",help="下载独立预改稿，仅编写 draft_path").add_argument("job_id")
+    adjust=verbs.add_parser("adjust",help="调整等待中的模式或总时长")
+    adjust.add_argument("job_id")
+    adjust.add_argument("--mode",choices=["notify","reserve","edit"])
+    adjust.add_argument("--timeout",type=int)
+    adjust.add_argument("--hold-seconds",type=int)
+    adjust.add_argument("--draft-only",action=argparse.BooleanOptionalAction,default=None)
+    verbs.add_parser("jobs",help="查当前登录排队任务").add_argument("job_id",nargs="?",default="")
+    verbs.add_parser("claim",help="接手 held 并停止计时").add_argument("job_id")
+    verbs.add_parser("cancel",help="取消未接手的排队任务").add_argument("job_id")
+    begin=verbs.add_parser("begin",help="锁定并下载同项目文件")
+    begin.add_argument("files",nargs="+")
+    commit=verbs.add_parser("commit",help="核对整个会话并回传修改")
+    for command in (begin,commit):
+        command.add_argument("--brief",action="store_true",help="只精简成功回执，完整保留异常")
+    commit.add_argument("session_id")
+    commit.add_argument("--remark",default="",help="统一说明，最多 50 字")
+    commit.add_argument("--remarks",help="逐项说明 JSON 对象或 @文件，键为文件行 ID")
+    verbs.add_parser("abort",help="保留本地稿并尝试释放本人本次蓝锁").add_argument("session_id")
+    verbs.add_parser("status",help="查看未完结会话或核实指定会话").add_argument("session_id",nargs="?",default="")
     who=cmds.add_parser("whoami")
     who.add_argument("--migrate-from",choices=["cli","mcp"],help="仅当旧登录冲突且用户明确选定来源后使用")
     who.add_argument("--refresh",action="store_true",help="跳过项目缓存并列出全部项目")
@@ -110,8 +141,10 @@ def parser():
         if name=="versions":
             t.add_argument("--page",type=number,default=1)
             t.add_argument("--size",type=number,default=20)
+            t.add_argument("--brief", action="store_true",help="只看总数与本页版本范围")
         if name=="read":
             t.add_argument("--version")
+            t.add_argument("--keyword",default="",help="检索本版正文，返回上下文和命中位置")
         if name=="download":
             group=t.add_mutually_exclusive_group()
             group.add_argument("--version")
@@ -127,6 +160,7 @@ def parser():
             t.add_argument("--remark",default="",help="操作日志正文，最多 50 字，不加工具前缀")
     ls.add_argument("--page",type=number,default=0)
     ls.add_argument("--size",type=number,default=15)
+    ls.add_argument("--brief", action="store_true",help="只看目录总数及本页数量、锁定统计")
     choice=cmds.add_parser("decide")
     choice.add_argument("request_id")
     choice.add_argument("decision",choices=["confirm","cancel"])
@@ -137,8 +171,32 @@ def parser():
 
 
 def run(args):
-    import auth, control, service, review, accounts
     c=args.cmd
+    if c=="manual":
+        import guide
+        return dict(topic=args.topic,help=guide.page(args.topic))
+    import auth, service, review, accounts, outlines
+    if c=="edit":
+        import edits
+        import edit_queue
+        if args.verb=="wait":
+            return edit_queue.start(args.files,args.mode,args.timeout,args.hold_seconds,args.draft_only)
+        if args.verb=="draft":
+            return edit_queue.preview(args.job_id)
+        if args.verb=="adjust":
+            return edit_queue.adjust(args.job_id,args.mode,args.timeout,args.draft_only,args.hold_seconds)
+        if args.verb in ("jobs","claim","cancel"):
+            return getattr(edit_queue,args.verb)(args.job_id)
+        if args.verb=="begin":
+            return edits.begin(args.files)
+        if args.verb=="status":
+            return edits.status(args.session_id)
+        if args.verb=="abort":
+            return edits.finish(args.session_id,abort=True)
+        raw=args.remarks
+        if raw and raw.startswith("@"):
+            raw=Path(raw[1:]).read_text(encoding="utf-8-sig")
+        return edits.finish(args.session_id,remark=args.remark,remarks=json.loads(raw) if raw else None)
     if c=="update":
         import updater
         return updater.update(apply=not args.check)
@@ -168,7 +226,8 @@ def run(args):
         from folder_download import download_folder
         return download_folder(args.org,args.project,args.folder,args.dest)
     if c=="list":
-        return service.list_documents(args.org,args.project,args.parent,args.page,args.size,args.keyword,args.detailed)
+        result=service.list_documents(args.org,args.project,args.parent,args.page,args.size,args.keyword,args.detailed)
+        return outlines.summarize(result) if args.brief else result
     if c=="decide":
         return review.finish(args.request_id,args.reply,args.decision)
     if not hasattr(args,"address"):
@@ -178,15 +237,10 @@ def run(args):
     if c=="readonly":
         return service.readonly_copy(addr,args.version)
     if c=="prepare":
-        import doc_actions
-        doc_actions.invalidate("cli")
-        if args.submit:
-            review.invalidate()
-            return control.proposal(addr,args.local_file,args.remark,submit=True)
-        return review.prepare(addr,args.local_file,args.remark)
+        return review.prepare(addr,args.local_file,args.remark,submit=args.submit)
     if c=="versions":
-        api,row=control.resolve(addr,False)
-        return service.list_versions(int(api.h["orgId"]),int(api.h["projectId"]),row["parentId"],row["id"],args.page,args.size)
+        result=service.list_versions_address(addr,args.page,args.size)
+        return outlines.summarize(result) if args.brief else result
     if c=="download":
         if args.version:
             return service.download_version(addr,args.version,args.dest)
@@ -194,19 +248,12 @@ def run(args):
             raise ValueError("最近版本数量须为正数")
         return service.download_address(addr,args.dest,args.recent or 0,args.versions)
     if c=="read":
-        if not 1<=args.limit<=50000:
-            raise ValueError("limit 应在 1 到 50000 之间")
-        if args.version:
-            return service.read_version(addr,args.version,args.offset,args.limit)
-        import tempfile
-        with tempfile.TemporaryDirectory(prefix="rongda_cli_") as dest:
-            meta=service.download_address(addr,dest)
-            return service.read_text(meta,args.offset,args.limit)
+        return service.read_address(addr,args.version,args.offset,args.limit,args.keyword)
     return {"status":service.file_status,"lock":service.lock_file,"unlock":service.unlock_file}[c](addr)
 
 
 def main():
-    if len(sys.argv)==1 or sys.argv[1] in ("help","start","guide","如何使用","怎么用","怎么使用","有哪些功能","帮助","--help","-h"):
+    if len(sys.argv)==1 or sys.argv[1] in ("help","start","guide","如何使用","怎么用","怎么使用","有哪些功能","帮助"):
         welcome()
         return 0
     if sys.argv[1]=="switch-account":sys.argv[1]="switch_account"
@@ -219,8 +266,11 @@ def main():
                 data["online"]=documents.diagnose(*args.online)
         else:
             data=run(args)
+            if getattr(args,'brief',False) and args.cmd in ('edit','download-many','upload-many'):
+                import outlines
+                data=outlines.receipt(data)
         print(json.dumps(data,ensure_ascii=False,separators=(",",":")))
-        return 1 if data.get("status")=="failed" else 0
+        return 1 if data.get("status")=="failed" or (args.cmd=="edit" and data.get("status") in ("blocked","attention")) else 0
     except Exception as exc:
         if isinstance(exc,ModuleNotFoundError):
             message="缺少模块 "+str(exc.name)+"，请运行 doctor 并按 SKILL.md 检查依赖"

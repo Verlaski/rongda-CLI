@@ -1,5 +1,5 @@
 """Live document state, addresses and one-use version proposals."""
-import re,hashlib,secrets,threading
+import re,hashlib,threading
 from dataclasses import dataclass
 from pathlib import Path
 import auth
@@ -25,7 +25,7 @@ def resolve(url,strict=True):
     if strict:check(version(r)==v,'地址版本已变更，当前为 '+version(r)+'，请刷新目录')
     return a,r
 
-def context(a,parent):
+def context(a,parent,*,project_name=None):
     folders=[]
     seen=set()
     while parent:
@@ -35,7 +35,7 @@ def context(a,parent):
         check(f['id']==parent and f['docType']==1 and str(f['projectId'])==a.h['projectId'],'父目录不匹配')
         folders.append(dict(id=parent,name=f['docName']))
         parent=f['parentId']
-    project=next((p['name'] for p in a.projects() if str(p['id'])==a.h['projectId']),None)
+    project=project_name or next((p['name'] for p in a.projects() if str(p['id'])==a.h['projectId']),None)
     check(project,'项目不存在或不可见')
     return dict(org_id=int(a.h['orgId']),project_id=int(a.h['projectId']),project=project,folders=folders[::-1])
 
@@ -96,37 +96,51 @@ class Proposal:
     previous: str
     generation: str = ""
     remark: str = ""
+    base_ref: str | int | None = None
 
 
 # 仅保留最近一次预检，避免换稿后误用前一份确认。编号只做关联，不代表用户同意。
 pending: dict[str,Proposal]={}
 mutex=threading.Lock()
-def proposal(url,local_file,remark='',*,submit=False):
+def proposal(url,local_file,remark='',*,submit=False,channel=None,publish=None):
+    import doc_actions
+    channel=channel or doc_actions.CHANNEL
+    nonce=doc_actions.reserve(channel)
     epoch=auth.generation()
-    with mutex:pending.clear()
     remark=operation_log(remark)
-    a,r=resolve(url,False)
     path=Path(local_file)
     check(path.is_absolute(),'请传入本地绝对路径')
     path=path.resolve(strict=True)
+    org_id,pid,parent,fid,name,ver=parse_address(url)
+    a=API(org_id,pid)
     try:
-        info=upload(a,r['parentId'],r['id'],r['docName'],parse_address(url)[-1],str(path),False,remark=remark)
-    except UploadBlocked as exc:
-        return dict(exc.details,address=url,local_file=str(path),target=summary(r))
-    ctx=context(a,r['parentId'])
-    org=next(x['orgName'] for x in a.post('/global/org/v420/getOrgInfosByCrmId') if str(x['id'])==a.h['orgId'])
-    full='/'.join([org,ctx['project']]+[x['name'] for x in ctx['folders']]+[r['docName']])
-    with path.open('rb') as f:digest=hashlib.file_digest(f,'sha256').hexdigest()
-    item=Proposal(url,str(path),digest,ctx,a.h['crmId'],r['docId'],version(r),epoch,remark)
+        check((a.h["orgId"],a.h["projectId"])==(str(org_id),str(pid)),"组织或项目不匹配")
+        r=a.file(parent,fid)
+        try:
+            info=upload(a,parent,fid,name,ver,str(path),False,remark=remark,row=r)
+        except UploadBlocked as exc:
+            return dict(exc.details,address=url,local_file=str(path),target=summary(r))
+        ctx=context(a,parent,project_name=info['project'])
+        org=next(x['orgName'] for x in a.post('/global/org/v420/getOrgInfosByCrmId') if str(x['id'])==a.h['orgId'])
+        full='/'.join([org,ctx['project']]+[x['name'] for x in ctx['folders']]+[name])
+        with path.open('rb') as f:digest=hashlib.file_digest(f,'sha256').hexdigest()
+        item=Proposal(url,str(path),digest,ctx,a.h['crmId'],r['docId'],ver,epoch,remark,r.get('rfsId'))
+    finally:
+        if getattr(a,"client",None) is not None:a.client.close()
+    # Revoke older work at entry, then publish only if no newer preflight has started.
+    with doc_actions.review_lock(channel):
+        check(epoch==auth.generation(),'登录状态已变化，请重新预检')
+        doc_actions.consume_reservation(channel,nonce)
+        if not submit:
+            if publish is None:
+                pending[nonce]=item
+            else:
+                publish(nonce,item)
     if submit:
         return _submit_version(item)
-    request_id=secrets.token_urlsafe(18)
-    info.update(ctx,org=org,address=url,remote_path=full,from_version=version(r),
-                to_version='V'+str(int(r['docVersionNumber'])+1),request_id=request_id,
+    info.update(ctx,org=org,address=url,remote_path=full,from_version=ver,
+                to_version='V'+str(int(ver[1:])+1),request_id=nonce,
                 message='仅预检，未上传。请核对两端文件与版本，直接在对话中回复是否上传。')
-    with mutex:
-        pending.clear()
-        pending[request_id]=item
     return info
 
 
@@ -137,6 +151,10 @@ def commit(request_id, user_reply, decision):
     with mutex:
         item=pending.pop(request_id,None)
     check(item,'预检已替换、已使用或会话已重启，请重新预检')
+    return decide_version(item,user_reply,decision)
+
+
+def decide_version(item,user_reply,decision):
     if decision=='cancel':
         return dict(status='cancelled',message='已取消本次预检，未上传。')
     # 不要求固定肯定词。宿主误标为 confirm 时，额外拦截明显的疑问、拒绝和暂缓指令。
@@ -148,11 +166,20 @@ def commit(request_id, user_reply, decision):
 def _submit_version(item):
     check(item.generation==auth.generation(),'登录已切换或退出，请重新预检')
     check(item.remark==operation_log(item.remark),'操作日志格式已更新，请重新预检')
-    a,r=resolve(item.url)
-    check(a.h['crmId']==item.account and r['docId']==item.document and
-          context(a,r['parentId'])==item.context,'账号、项目、路径或文件已变化，请重新预检')
-    return upload(a,r['parentId'],r['id'],r['docName'],item.previous,item.local,True,
-                  approved_digest=item.digest,expected_doc_id=item.document,expected_generation=item.generation,remark=item.remark)
+    org,pid,parent,fid,name,ver=parse_address(item.url)
+    a=API(org,pid)
+    try:
+        check((a.h["orgId"],a.h["projectId"])==(str(org),str(pid)),"组织或项目不匹配")
+        r=a.file(parent,fid)
+        check(r['docName']==name and version(r)==ver,'文件名或版本已变化，请重新预检')
+        check(a.h['crmId']==item.account and r['docId']==item.document and
+              context(a,parent)==item.context,'账号、项目、路径或文件已变化，请重新预检')
+        return upload(a,parent,fid,name,item.previous,item.local,True,row=r,
+                      project_name=item.context['project'],expected_ref=item.base_ref,
+                      approved_digest=item.digest,expected_doc_id=item.document,
+                      expected_generation=item.generation,remark=item.remark)
+    finally:
+        if getattr(a,"client",None) is not None:a.client.close()
 
 
 def download_history(url, destination, recent=0, versions=None):

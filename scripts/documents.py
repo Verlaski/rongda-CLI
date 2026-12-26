@@ -3,14 +3,16 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import auth
 from control import address
+from locator import batch_targets, matches_target
 from rdapi import API, check, pick, rows, version
 
 BASE = "/doc/project/"
 SEARCH = BASE + "v345/queryFileByCondition"
-from doc_contract import TYPES
+from doc_contract import TYPES, scope_matches
 
 EMPTY = " 返回 -504 查询结果为空"
 
@@ -22,6 +24,7 @@ def project(org, pid):
     api = API(org, pid)
     try:
         api.epoch = epoch
+        api.external = auth.external_login()
         verify(api)
         yield api
         verify(api)
@@ -31,6 +34,12 @@ def project(org, pid):
 
 def verify(api):
     check(api.epoch == auth.generation(), "账号已变化，请重新查询")
+    external = auth.external_login()
+    check(vars(api).get("external", external) == external, "登录方式已变化")
+    if external:
+        session = auth.load()
+        check(all(str(session.get(k)) == api.h.get(k) for k in ("crmId", "token")),
+              "账号已变化，请重新查询")
 
 
 def identity(api):
@@ -61,6 +70,7 @@ def node(api, fid, folder=None):
         r
         and int(r["id"]) == fid
         and str(r.get("projectId")) == api.h["projectId"]
+        and scope_matches(r, api.h["orgId"])
         and r.get("docType") in (0, 1)
         and not r.get("delFlag"),
         "对象不存在、已删除或不属于当前项目",
@@ -83,7 +93,25 @@ def breadcrumb(api, parent, cache):
     return path[::-1]
 
 
-def item(api, r, cache):
+def _prefetch_paths(api, selected, cache):
+    """Fetch each distinct ancestor once, in parallel across independent paths."""
+    def fetch(fid):
+        verify(api)
+        return node(api, fid, True)
+
+    frontier = {int(r["parentId"]) for r in selected} - {0}
+    visited = set()
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        while frontier:
+            missing = sorted(frontier - cache.keys())
+            load = pool.map if len(missing) > 1 else map
+            cache.update(zip(missing, load(fetch, missing)))
+            visited.update(frontier)
+            frontier = {int(cache[f]["parentId"]) for f in frontier} - visited - {0}
+    # breadcrumb still checks each chain for cycles before returning it.
+
+
+def item(api, r, cache, *, include_path=True):
     check(str(r["projectId"]) == api.h["projectId"], "搜索结果项目不一致")
     info = pick(
         r,
@@ -102,7 +130,8 @@ def item(api, r, cache):
         and r["createBy"] == r.get("updateBy")
     ):
         info["updateUserName"] = r.get("createUserName")
-    info["path"] = "/".join(breadcrumb(api, int(r["parentId"]), cache) + [r["docName"]])
+    if include_path:
+        info["path"] = "/".join(breadcrumb(api, int(r["parentId"]), cache) + [r["docName"]])
     if r["docType"] == 0:
         info.update(version=version(r), address=address(api, r))
     return info
@@ -121,6 +150,7 @@ def search(
     page=0,
     size=30,
     count_only=False,
+    include_path=True,
 ):
     """Run server search without creating a mirror. Filter editor across all pages."""
     check(0 < size <= 100 and page >= 0 and folder >= 0, "分页或目录参数错误")
@@ -155,15 +185,20 @@ def search(
     with project(org, pid) as api:
         cache = {}
         if folder:
-            node(api, folder, True)
+            cache[folder] = node(api, folder, True)
         selected = []
         seen = set()
         current, limit = (0, 300) if editor else (page, size)
+        if count_only and not editor:
+            current, limit = 0, 1
         matched = unknown = 0
         while True:
             verify(api)
             batch, total = listing(api, SEARCH, data, pageNo=current, pageSize=limit)
             check(total is not None, "原生搜索缺少总数，无法确认结果")
+            check(all(str(r.get("projectId")) == api.h["projectId"]
+                      and scope_matches(r, api.h["orgId"])
+                      for r in batch), "搜索结果项目不一致")
             if not editor:
                 matched = total
                 selected = batch
@@ -181,14 +216,18 @@ def search(
                 if editor.casefold() in (user or "").casefold() or editor == str(
                     r.get("updateBy")
                 ):
-                    if page * size <= matched < (page + 1) * size:
+                    if not count_only and page * size <= matched < (page + 1) * size:
                         selected.append(r)
                     matched += 1
             if len(seen) >= total:
                 break
             check(batch, "检索分页未完整返回")
             current += 1
-        results = [] if count_only else [item(api, r, cache) for r in selected]
+        if include_path and not count_only and selected:
+            _prefetch_paths(api, selected, cache)
+        results = [] if count_only else [
+            item(api, r, cache, include_path=include_path) for r in selected
+        ]
         names = Counter(r["docName"].casefold() for r in results)
         for r in results:
             if names[r["docName"].casefold()] > 1:
@@ -213,7 +252,6 @@ def tree(org, pid, parent=0, depth=1):
     with project(org, pid) as api:
         if parent:
             node(api, parent, True)
-        from concurrent.futures import ThreadPoolExecutor
         def children(fid):
             verify(api)
             return listing(api, BASE + "queryDir", dict(projectId=pid, parentId=fid))[0]
@@ -222,15 +260,18 @@ def tree(org, pid, parent=0, depth=1):
         with ThreadPoolExecutor(max_workers=5) as pool:
             for level in range(1, depth + 1):
                 following = []
-                for fid, batch in zip(frontier, pool.map(children, frontier)):
+                load = pool.map if len(frontier) > 1 else map
+                for fid, batch in zip(frontier, load(children, frontier)):
                     for r in batch:
+                        child = int(r["id"])
                         check(int(r["projectId"]) == pid and int(r["parentId"]) == fid
-                              and r["id"] not in seen and r["docType"] in (1, 2),
+                              and scope_matches(r, api.h["orgId"])
+                              and child > 0 and child not in seen and r["docType"] in (1, 2),
                               "目录重复或归属异常")
-                        seen.add(r["id"])
+                        seen.add(child)
                         result.append(dict(**pick(r, "id", "parentId", "docName"), level=level, docType=1))
                         if r["docType"] == 1:
-                            following.append(r["id"])
+                            following.append(child)
                 if not following:
                     break
                 frontier = following
@@ -416,18 +457,18 @@ def papers(org, pid, parent=0, page=0, size=30):
 
 
 def locks(addresses, enable):
-    from control import parse_address, lock
+    from control import lock
 
-    check(addresses and len(set(addresses)) == len(addresses), "文件地址不能为空或重复")
-    parsed = [parse_address(a) for a in addresses]
-    check(len({r[:2] for r in parsed}) == 1, "仅支持同项目批量锁操作")
+    parsed = batch_targets(addresses)
     items = []
     with project(*parsed[0][:2]) as api:
-        for url, (_, _, parent, fid, _, _) in zip(addresses, parsed):
+        for url, target in zip(addresses, parsed):
             verify(api)
             try:
+                parent, fid = target[2:4]
                 row = api.file(parent, fid)
-                check(address(api, row) == url, "文件已变化")
+                check(matches_target(api, row, target), "文件已变化")
+                verify(api)
                 status = lock(api, row, enable)["status"]
                 items.append(dict(address=url, status=status))
             except Exception as exc:

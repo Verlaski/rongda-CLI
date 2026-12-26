@@ -6,41 +6,16 @@ import time
 import accounts
 import auth
 import platform_store as store
-from rdapi import API, rows
+from locator import project_pages
+from rdapi import API
 
 
 def projects(org_id, generation):
-    if auth.generation() != generation:
-        raise ValueError("登录状态已变化")
+    check(generation)
     api = API(org_id)
     try:
-        found = {}
-        page = 0
-        while True:
-            if auth.generation() != generation:
-                raise ValueError("登录状态已变化")
-            route = '/info/project/getProjectIdAndNameList'
-            try:
-                data = api.post(route, pageNo=page, pageSize=300)
-            except ValueError as exc:
-                if str(exc).strip() == route + ' 返回 -504 查询结果为空':
-                    data = []
-                else:
-                    raise
-            batch = rows(data)
-            previous = len(found)
-            for item in batch:
-                found[str(item['id'])] = dict(id=item['id'], name=item['name'])
-            meta = data if isinstance(data, dict) else {}
-            total = meta.get('totalElements', meta.get('total'))
-            if total is not None and len(found) >= int(total):
-                break
-            if total is None and not meta.get('hasNext') and len(batch) < 300:
-                break
-            if len(found) == previous:
-                raise ValueError("项目分页未完整返回")
-            page += 1
-        return list(found.values())
+        items = project_pages(api.post, verify=lambda: check(generation))
+        return [dict(id=p["id"], name=p["name"]) for p in items]
     finally:
         api.client.close()
 
@@ -136,7 +111,7 @@ def overview(*, refresh=False):
     return state
 
 
-def labels(api, generation):
+def labels(api, generation, items=()):
     # Match the account, organization AND project. Project numbers are not global.
     org, pid = api.h['orgId'], api.h['projectId']
     names = {}
@@ -145,7 +120,7 @@ def labels(api, generation):
             check(generation)
             snapshot = json.loads(cache_path().read_text(encoding='utf8'))
         (epoch, user, ids), when, groups = snapshot[:3]
-        if (epoch == generation and str(user)==api.h['crmId']
+        if (epoch == generation and str(user) not in ("", "0", "None") and str(user)==api.h['crmId']
                 and 0 <= time.time()-when < 300 and org in ids):
             i=ids.index(org)
             names['project']=next((p['name'] for p in groups[i] or [] if str(p['id'])==pid),None)
@@ -153,14 +128,16 @@ def labels(api, generation):
                 names['org']=snapshot[3][i]
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
         pass
-    for key, load, ident, field in (
-        ('org',lambda: api.post(accounts.ORG_PATH),org,'orgName'),
-        ('project',api.projects,pid,'name'),
-    ):
-        if not names.get(key):
-            try:
-                names[key]=next((r[field] for r in load() if str(r['id'])==ident),None)
-            except (ValueError,RuntimeError,KeyError,TypeError):
-                pass
+    # Compact pages should never enumerate organizations or projects just for
+    # labels. Fall back to this live page, then to the panel's numeric labels.
+    for row in items:
+        if str(row.get('projectId')) != pid or str(row.get('orgId', org)) != org:
+            continue
+        if not names.get('project') and row.get('projectName'):
+            names['project'] = row['projectName']
+        if not names.get('org') and str(row.get('orgId')) == org and row.get('orgName'):
+            names['org'] = row['orgName']
+        if names.get('org') and names.get('project'):
+            break
     check(generation)
     return {k:v for k,v in names.items() if v}

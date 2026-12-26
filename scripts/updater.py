@@ -19,7 +19,7 @@ LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 MODULE_DIR = Path(__file__).resolve().parent
 DEV_ROOT = MODULE_DIR if MODULE_DIR.name != "scripts" else None
 ROOT = DEV_ROOT or MODULE_DIR.parent
-VERSION = "1.5.10"
+VERSION = "1.5.14"
 
 
 def version(text):

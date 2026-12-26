@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-import tempfile
+import upload_core
 import time
 
 import accounts
@@ -62,10 +62,43 @@ def pending(channel, value=None, clear=False):
         return json.loads(store.read_secret(service) or "{}")
 
 
+def review_lock(channel):
+    return control.mutex if channel == CHANNEL else store.session_lock()
+
+
+def _clear_version(channel):
+    # Both approval types share one ordering domain, even across CLI processes.
+    if channel == CHANNEL:
+        control.pending.clear()
+    elif channel == "cli":
+        if store.MAC:
+            store.delete_secret(store.REVIEW)
+        else:
+            file = store.review_dir() / "review.db"
+            if file.is_file():
+                with closing(sqlite3.connect(file, isolation_level=None)) as db:
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='review'").fetchone():
+                        db.execute("DELETE FROM review")
+
+
 def invalidate(channel=CHANNEL):
-    with store.session_lock():
-        if pending(channel):
-            pending(channel, clear=True)
+    with review_lock(channel):
+        _clear_version(channel)
+        pending(channel, clear=True)
+
+
+def reserve(channel):
+    nonce = secrets.token_urlsafe(18)
+    with review_lock(channel):
+        _clear_version(channel)
+        pending(channel, dict(nonce=nonce))
+    return nonce
+
+
+def consume_reservation(channel, nonce, record=None):
+    """Caller holds review_lock. No lock is held during remote lookups."""
+    check(pending(channel) == {"nonce": nonce}, "预检已被替换，请使用最新预检")
+    pending(channel, record, clear=record is None)
 
 
 def receipt(api, fid, mode="check"):
@@ -92,7 +125,7 @@ def destination(api, parent):
         return []
     r = node(api, parent, True)
     check(not r.get("isLink") and not r.get("isTaskDir"), "不支持写入引用或任务目录")
-    return docs.breadcrumb(api, parent, {})
+    return docs.breadcrumb(api, parent, {parent: r})
 
 
 def vacant(api, parent, name, kind):
@@ -168,18 +201,8 @@ def first_file(api, parent, p, entry):
     vacant(api, parent, name, 0)
     uid = int(api.h["userId"])
     pid = int(api.h["projectId"])
-    with tempfile.TemporaryFile() as tmp, p.open("rb") as src:
-        md5 = hashlib.md5(usedforsecurity=False)
-        while chunk := src.read(1024 * 1024):
-            tmp.write(chunk)
-            md5.update(chunk)
-        check(tmp.tell() == entry["size"], "本地大小已变")
-        tmp.seek(0)
-        check(
-            hashlib.file_digest(tmp, "sha256").hexdigest() == entry["digest"],
-            "本地内容已变",
-        )
-        tmp.seek(0)
+    upload_core.guard_new_upload(api, parent, p)
+    with upload_core.snapshot(p, entry["digest"], entry["size"]) as (tmp, _, md5):
         verify(api)
         key, entry["crc64"] = stage(api, p, tmp)
     verify(api)
@@ -200,11 +223,12 @@ def first_file(api, parent, p, entry):
             createBy=uid,
             docDescript=entry["remark"],
             validateName=False,
-            docHashcode=md5.hexdigest(),
+            docHashcode=md5,
         ),
     )
     check(doc.get("rfsId") and doc.get("docId"), "文件登记结果不完整")
     vacant(api, parent, name, 0)
+    upload_core.guard_new_upload(api, parent, p)
     verify(api)
     result = api.post(
         BASE + "insert",
@@ -223,15 +247,10 @@ def first_file(api, parent, p, entry):
         **header(api),
     )
     # get() can omit docSize; the directory row provides the committed size.
-    r = api.file(parent, int(result["id"]))
-    check(
-        r["parentId"] == parent
-        and r["docId"] == doc["docId"]
-        and r["docName"] == name
-        and int(r["docSize"]) == entry["size"]
-        and version(r) == "V1",
-        "新文件未核实",
-    )
+    target = upload_core.FileIdentity(pid, parent, int(result["id"]), doc["docId"],
+                                      name, "V1", doc["rfsId"], entry["size"], int(api.h["orgId"]))
+    r = api.file(parent, target.file_id)
+    check(target.matches(r), "新文件未核实，请回读目标和版本，禁止自动重试")
     return r["id"]
 
 
@@ -288,11 +307,42 @@ def import_tree(api, parent, local, entries):
     return dict(result, created=created)
 
 
+def _grouped_targets(specs, org, pid):
+    """Group only version targets from this project. inspect_one reports malformed entries."""
+    wanted = {}
+    for spec in specs:
+        if not isinstance(spec, dict) or not isinstance(spec.get("file_address"), str):
+            continue
+        try:
+            owner, project_id, parent, fid, _, _ = control.parse_address(spec["file_address"])
+        except ValueError:
+            continue
+        if (owner, project_id) == (org, pid):
+            wanted.setdefault(parent, set()).add(fid)
+    return wanted
+
+
 def batch_plan(api, specs, root):
     from rdapi import upload
     check(isinstance(specs,list) and specs, "需要非空文件清单")
     org, pid = int(api.h["orgId"]), int(api.h["projectId"])
     seen, docs_seen = {}, {}
+    targets = _grouped_targets(specs, org, pid)
+    lookup = upload_core.PhaseLookups(api, targets)
+
+    def batch_path(parent, *, new):
+        # A new file and a version can share a folder or only a common
+        # ancestor. Only the row is shared, not the destination checks.
+        names, seen = [], set()
+        while parent:
+            check(parent not in seen, "目录循环")
+            seen.add(parent)
+            row = lookup.once(("folder", parent), lambda fid=parent: node(api, fid, True))
+            if new and not names:
+                check(not row.get("isLink") and not row.get("isTaskDir"), "不支持写入引用或任务目录")
+            names.append(row["docName"])
+            parent = int(row["parentId"])
+        return names[::-1]
 
     def inspect(spec):
         check(isinstance(spec,dict) and isinstance(spec.get("local_file"),str)
@@ -306,17 +356,21 @@ def batch_plan(api, specs, root):
         if "file_address" in spec:
             o, project_id, parent, fid, name, ver = control.parse_address(spec["file_address"])
             check((o,project_id)==(org,pid), "批量上传仅限同一项目")
-            preview = upload(api,parent,fid,name,ver,str(p),False)
+            row = lookup.file(parent, fid)
+            preview = upload(api,parent,fid,name,ver,str(p),False,remark=entry["remark"],
+                             row=row,project_name=api.project_name)
+            entry["base_ref"] = row.get("rfsId")
             entry.update(pick(preview,"expected_version","current_version","version_conflict","state"))
             row = preview["target"]
             entry.update(file_id=fid,document=row["docId"],from_version=ver,
                          to_version="V"+str(int(ver[1:])+1),name=name)
-            folders = [f["name"] for f in control.context(api,parent)["folders"]]
+            folders = batch_path(parent, new=False)
         else:
             parent = spec["target_folder"]
             check(type(parent) is int and parent>=0,"新增文件需提供有效目标目录编号")
             name = p.name
-            folders = destination(api,parent)
+            upload_core.guard_new_upload(api,parent,p)
+            folders = batch_path(parent, new=True)
             if parent:
                 permission(api,dict(id=parent),"file_upload")
             vacant(api,parent,name,0)
@@ -351,15 +405,27 @@ def batch_plan(api, specs, root):
 
 def submit_batch(api, entries):
     from rdapi import upload
+    # Use fresh rows, never preflight rows. A longer queue must not retain a
+    # snapshot while other files are being sent. Every final readback is live.
+    targets = {}
+    if len(entries) <= WORKERS:
+        for e in entries:
+            if "file_id" in e:
+                targets.setdefault(e["parent"], set()).add(e["file_id"])
+    lookup = upload_core.PhaseLookups(api, targets) if targets else None
+
     def send(e):
         verify(api)
         if "file_id" not in e:
             return dict(status="verified", id=first_file(api,e["parent"],Path(e["local_file"]),e),version="V1")
         r=upload(api,e["parent"],e["file_id"],e["name"],e["from_version"],e["local_file"],True,
-                 approved_digest=e["digest"],expected_doc_id=e["document"],expected_generation=api.epoch,remark=e["remark"])
+                 approved_digest=e["digest"],expected_doc_id=e["document"],expected_generation=api.epoch,
+                 row=lookup.file(e["parent"],e["file_id"]) if lookup else None,
+                 project_name=api.project_name,
+                 expected_ref=e.get("base_ref"),remark=e["remark"])
         return dict(status=r["status"], id=e["file_id"],crc64=r.get("crc64"),
                     version=e["to_version"] if r["status"]=="verified" else None,
-                    message=r.get("message",""))
+                    message=r.get("message",""),**pick(r,"origin_warning"))
     return run_files(entries,send)
 
 
@@ -392,17 +458,19 @@ def build(api, args):
         or op=="upload-many" or not name,
         "此操作不接收额外参数",
     )
-    org = next(
-        (
-            x["orgName"]
-            for x in api.post(accounts.ORG_PATH)
-            if str(x["id"]) == api.h["orgId"]
-        ),
-        None,
-    )
-    api.project_name = next(
-        (x["name"] for x in api.projects() if str(x["id"]) == str(pid)), None
-    )
+    if op == "upload-many":
+        # The two membership checks are independent. Both finish before
+        # opening local files, resolving targets or starting any write.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            projects = pool.submit(api.projects)
+            orgs = api.post(accounts.ORG_PATH)
+            available = projects.result()
+        verify(api)
+    else:
+        orgs = api.post(accounts.ORG_PATH)
+        available = api.projects()
+    org = next((x["orgName"] for x in orgs if str(x["id"]) == api.h["orgId"]), None)
+    api.project_name = next((x["name"] for x in available if str(x["id"]) == str(pid)), None)
     check(org and api.project_name, "组织或项目不可见")
     root = [org, api.project_name]
     plan = dict(
@@ -447,6 +515,7 @@ def build(api, args):
             items = manifest(name)
             for item in items:
                 if not item["folder"]:
+                    upload_core.guard_new_upload(api,parent,Path(name).parent / item["path"])
                     item["remark"]=log
             plan.update(
                 local_path=name,
@@ -460,19 +529,18 @@ def build(api, args):
     return inspect_change(api, args, plan, root)
 
 
-def prepare(org, pid, action, entry_id=0, target_folder=0, value="", channel=CHANNEL, remark="", *, submit=False):
+def prepare(org, pid, action, entry_id=0, target_folder=0, value="", channel=CHANNEL, remark="", *, submit=False, reservation=None):
+    nonce = reservation or reserve(channel)
     check(not submit or action in ("upload","upload-many"),"只有上传可直接提交")
     args = dict(
         action=action, entry_id=entry_id, target_folder=target_folder, value=value,remark=remark
     )
-    nonce = secrets.token_hex(16)
-    with store.session_lock():
-        pending(channel, dict(nonce=nonce))
     with project(org, pid) as api:
         plan = build(api, args)
         if plan.get("status")=="blocked":
             for entry in plan["entries"]:
                 entry.pop("digest",None)
+                entry.pop("base_ref",None)
             return plan
         record = dict(
             nonce=nonce,
@@ -484,17 +552,14 @@ def prepare(org, pid, action, entry_id=0, target_folder=0, value="", channel=CHA
             digest=stamp(plan),
             issued=time.time(),
         )
-        with store.session_lock():
+        with review_lock(channel):
             verify(api)
-            check(pending(channel).get("nonce") == nonce, "预检已被替换")
-            if submit:
-                pending(channel, clear=True)
-            else:
-                pending(channel, record)
+            consume_reservation(channel, nonce, None if submit else record)
     if submit:
         return _execute(record)
     for e in plan.get("entries", []):
         e.pop("digest", None)
+        e.pop("base_ref", None)
     if "history" in plan:
         plan["history"].pop("docRfs", None)
     return dict(
@@ -510,7 +575,7 @@ def decide(request_id, decision, user_reply, channel=CHANNEL):
         request_id and decision in ("confirm", "cancel") and user_reply.strip(),
         "需要明确决定和回复原文",
     )
-    with store.session_lock():
+    with review_lock(channel):
         record = pending(channel)
         check(
             record.get("nonce") == request_id and "digest" in record,
@@ -546,6 +611,7 @@ def _execute(record):
         if plan.get("status")=="blocked":
             for entry in plan["entries"]:
                 entry.pop("digest",None)
+                entry.pop("base_ref",None)
             return plan
         check(stamp(plan) == record["digest"], "内容、路径或云端状态已变化，请重新预检")
         verify(api)

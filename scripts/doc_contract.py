@@ -18,3 +18,9 @@ ACTIONS = (
     "note",
     "remove-note",
 )
+
+
+def scope_matches(row, org_id):
+    """Project-scoped responses omit orgId in listings and return null on detail."""
+    actual = row.get("orgId")
+    return actual is None or str(actual) == str(org_id)

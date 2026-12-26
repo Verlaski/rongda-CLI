@@ -1,7 +1,8 @@
 from functools import lru_cache
 import platform_store as store
 from pathlib import Path
-import httpx,auth,logging,hashlib,os,tempfile
+import httpx,auth,logging,tempfile
+import upload_core
 from urllib.parse import urlsplit,urljoin
 logging.getLogger('httpx').setLevel(logging.WARNING)
 logging.getLogger('httpcore').setLevel(logging.WARNING)
@@ -51,7 +52,8 @@ class API:
             raise ValueError(path+' 返回 '+str(j.get('code'))+' '+str(j.get('msg',''))[:120].replace(self.h['token'],'***'))
         return j.get('data')
     def projects(self):
-        return rows(self.post('/info/project/getProjectIdAndNameList',pageNo=0,pageSize=300))
+        from locator import project_pages
+        return project_pages(self.post)
     def listing(self,parent,page=0,size=300):
         data=self.post('/doc/project/query',dict(projectId=int(self.h['projectId']),parentId=parent),pageNo=page,pageSize=size)
         return rows(data),data.get('totalElements') if isinstance(data,dict) else None
@@ -124,6 +126,7 @@ class UploadBlocked(ValueError):
 
 
 OPERATION_LOG_LIMIT = 50
+OPERATION_LOG_PATTERN = r"^[\u0000-\uFFFF]*$"
 
 
 def operation_log(remark, *, new=False):
@@ -131,9 +134,11 @@ def operation_log(remark, *, new=False):
     check(isinstance(remark,str), "操作日志需为文本")
     text = " ".join(remark.split())
     text = re.sub(r"^(?:【Rongda[- ](?:CLI|MCP)】\s*)+", "", text, flags=re.I)
-    units = len(text.encode("utf-16-le")) // 2
+    units = len(text.encode("utf-16-le", errors="surrogatepass")) // 2
     check(units <= OPERATION_LOG_LIMIT,
           f"操作日志超过 {OPERATION_LOG_LIMIT} 字（当前 {units}，部分表情计 2 字），请精简后重新预检")
+    check(all(ord(c) <= 65535 and not 0xD800 <= ord(c) <= 0xDFFF for c in text),
+          "操作日志含荣大可能拒绝的扩展字符，请改用普通文字和标点，勿用表情")
     return text or ("新增文件" if new else "上传修订稿")
 
 
@@ -179,15 +184,22 @@ def stage(a,path,source):
         raise RuntimeError(str(issues)+' COS 上传未完成 '+type(e).__name__+' '+str(getattr(e,'get_error_code',lambda:'' )())) from None
 
 
-def upload(a,parent,file_id,expected_name,expected_version,local_file,commit,approved_digest=None,expected_doc_id=None,expected_generation=None,remark=""):
-    from control import writable
+def upload(a,parent,file_id,expected_name,expected_version,local_file,commit,
+           approved_digest=None,expected_doc_id=None,expected_generation=None,remark="",
+           *, row=None, project_name=None, expected_ref=None):
+    from control import live, writable
+    remark=operation_log(remark)
     p=Path(local_file)
     check(p.is_absolute() and p.is_file() and p.stat().st_size,'本地文件无效')
     check(p.suffix and p.suffix.lower()==Path(expected_name).suffix.lower(),'扩展名不匹配')
-    r=a.file(parent,file_id)
+    r=row if row is not None else a.file(parent,file_id)
     if commit:
         check(expected_doc_id and r['docId']==expected_doc_id,'目标文档已变化，请重新预检')
-    from control import live
+    base=upload_core.FileIdentity(int(a.h['projectId']),parent,file_id,r['docId'],
+                                  expected_name,expected_version,
+                                  expected_ref if expected_ref is not None else r.get('rfsId'),
+                                  r.get('docSize'),int(a.h['orgId']))
+    check(base.same_file(r),"文件身份或目录不匹配")
     state = live(a,r)
     detail = dict(expected_version=expected_version,current_version=version(r),
                   version_conflict=version(r)!=expected_version,state=state)
@@ -198,27 +210,21 @@ def upload(a,parent,file_id,expected_name,expected_version,local_file,commit,app
     if state.get("state")!="未锁定" or r.get("lockState") not in (None,-1):
         raise UploadBlocked("LOCKED" if state.get("lockState") else "LOCK_UNKNOWN",
                             "禁止上传，"+state["state"]+" "+str(state.get("userName") or ""),**detail)
-    check(not r.get("isLink"),"文件为链接")
+    check(base.matches(r),"文件身份或存储版本已变化，请重新预检")
+    origin=upload_core.guard_upload(a,r,p)
     permission(a,r,'file_upload')
-    project=next((x['name'] for x in a.projects() if str(x['id'])==a.h['projectId']),None)
+    project=project_name or next((x['name'] for x in a.projects() if str(x['id'])==a.h['projectId']),None)
     check(project,'项目不在可用列表内')
     def guard(checked=None):
         if commit:check(auth.generation()==expected_generation,'登录状态已变化，请重新预检')
+        if origin is not None:origin.recheck(a,r,p)
         writable(a,r,checked)
         now=a.post('/doc/project/get',dict(id=file_id))
-        check(all(now.get(k)==r.get(k) for k in ('id','projectId','parentId','docId','docName','docVersionNumber')) and now.get('lockState') in (None,-1),'远端已变化，停止提交')
+        check(base.matches(now,detail=True) and now.get('lockState') in (None,-1),'远端已变化，停止提交')
     guard(state)
     info=dict(remark=remark,project=project,org_id=a.h['orgId'],target=summary(r),local_file=str(p),bytes=p.stat().st_size)
     if not commit:return dict(status='preview',can_upload=True,**detail,**info)
-    with tempfile.TemporaryFile() as snapshot,p.open('rb') as src:
-        digest=hashlib.md5(usedforsecurity=False)
-        while chunk:=src.read(1024*1024):
-            snapshot.write(chunk)
-            digest.update(chunk)
-        check(snapshot.tell()==info['bytes'],'文件大小已变化')
-        snapshot.seek(0)
-        check(approved_digest and hashlib.file_digest(snapshot,'sha256').hexdigest()==approved_digest,'本地内容已变化，请重新预检')
-        snapshot.seek(0)
+    with upload_core.snapshot(p,approved_digest,info['bytes']) as (snapshot,_,md5):
         guard()
         for attempt in range(3):
             try:
@@ -232,12 +238,19 @@ def upload(a,parent,file_id,expected_name,expected_version,local_file,commit,app
     uid=int(a.h['userId'])
     common=dict(docDescript=remark,docName=r['docName'],docSize=info['bytes'],projId=int(a.h['projectId']),updateBy=uid,docPath=key,xbType=r.get('xbType') or 0)
     try:
-        doc=a.post('/doc/insert',dict(**common,parentId=parent,docSource=0,createBy=uid,validateName=False,docHashcode=digest.hexdigest()))
+        doc=a.post('/doc/insert',dict(**common,parentId=parent,docSource=0,createBy=uid,validateName=False,docHashcode=md5))
         check(doc.get('rfsId'),'未返回文件存储编号')
         guard()
-        a.post('/doc/project/addDocVersion',dict(**common,id=file_id,docId=r['docId'],docRfs=doc['rfsId']),sourceName='项目文档',projectName=project)
+        if origin is not None:
+            origin.submitting(doc['rfsId'],info['bytes'],approved_digest)
+        result=a.post('/doc/project/addDocVersion',dict(**common,id=file_id,docId=r['docId'],docRfs=doc['rfsId']),sourceName='项目文档',projectName=project)
+        check(result is not False,'未确认新版，禁止自动重传')
         current=a.file(parent,file_id)
-        ok=(int(current['docVersionNumber'])==int(r['docVersionNumber'])+1 and str(current.get('rfsId'))==str(doc['rfsId']) and int(current['docSize'])==info['bytes'])
+        ok=base.next_version(doc['rfsId'],info['bytes']).matches(current)
+        if ok and origin is not None:
+            info.update(origin.published(current,approved_digest))
+        if not ok:
+            info['message']='回读未能核实目标文件、版本、存储编号或大小，请查版本历史，禁止自动重试。'
         return dict(status='verified' if ok else 'unverified',current=summary(current),**info)
     except Exception as e:
         return dict(status='unverified',message='已上传存储，需查版本历史，禁止自动重试。'+(str(e) if isinstance(e,(RuntimeError,ValueError)) else type(e).__name__),**info)
